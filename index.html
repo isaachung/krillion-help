@@ -203,13 +203,9 @@ footer{line-height:1.65;margin-top:8px}
     <div class="grp">
       <label class="label" for="day">Prompt set</label>
       <div class="row">
-        <input type="date" id="day">
+        <input type="date" id="day" autocomplete="off" data-lpignore="true" data-1p-ignore data-bwignore data-form-type="other">
         <button class="ghost" id="edit" type="button">Edit prompts</button>
       </div>
-    </div>
-    <div class="grp" id="passgrp" hidden>
-      <label class="label" for="pass">Passcode</label>
-      <input type="password" id="pass" autocomplete="off" placeholder="Needed for estimates">
     </div>
     <div class="grp">
       <span class="label">Estimator vs. real results</span>
@@ -561,22 +557,20 @@ function saveDay(date){
     writing = writing.then(() => state.col.doc(date).set(copy)).catch(() => { state.saveErr = true; render(); });
   }
 }
-/* Outside claude.ai (for example on Vercel) the estimator calls this site's own /api/ask,
-   which holds the API key on the server and checks a passcode. */
+/* Outside claude.ai (for example on Vercel) the estimator calls this site's own /api/ask.
+   The server holds the API key and writes the prompts itself; the page only sends the
+   game prompt, the answer and your logged results. */
 const STANDALONE = !(window.claude && window.claude.use);
-const PASS_LS = "rarity-bench-passcode";
-function passcode(){ try { return localStorage.getItem(PASS_LS) || ""; } catch(e){ return ""; } }
-async function ask(prompt){
-  const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json", "x-passcode": passcode() }, body: JSON.stringify({ prompt }) });
-  if (r.status === 401) throw { code: "passcode" };
+async function remote(kind, data){
+  const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ kind }, data)) });
   if (r.status === 503) throw { code: "no_key" };
   if (r.status === 429) throw { code: "rate_limited" };
   if (!r.ok) throw { code: "failed" };
-  return (await r.json()).text || "";
+  const t = (await r.json()).text || "", m = /[\[{][\s\S]*[\]}]/.exec(t);
+  if (!m) throw { code: "failed" };
+  return JSON.parse(m[0]);
 }
-const webSample = Object.assign(async p => ({ text: await ask(p) }), {
-  json: async p => { const t = await ask(p), m = /[\[{][\s\S]*[\]}]/.exec(t); if (!m) throw { code: "failed" }; return JSON.parse(m[0]); }
-});
+const webSample = { remote: true };
 async function boot(){
   state.days = lsLoad();
   render();
@@ -647,8 +641,7 @@ function dayScore(day){
   return { total, max: Math.max(100, day.prompts.length * 100) };
 }
 function errText(e){
-  if (e && e.code === "passcode") return "Wrong or missing passcode. Enter it under Prompt set at the bottom of the page.";
-  if (e && e.code === "no_key") return "The estimator isn't set up on this site yet. Add ANTHROPIC_API_KEY and APP_PASSCODE in the Vercel project settings, then redeploy.";
+  if (e && e.code === "no_key") return "The estimator isn't set up on this site yet. Add ANTHROPIC_API_KEY in the Vercel project settings, then redeploy.";
   return e && e.code === "rate_limited" ? "Too many requests in a row. Wait a minute and try again."
     : e && e.code === "not_granted" ? "This needs permission to ask Claude. Allow it when prompted, then try again."
     : "No answer came back. Try again.";
@@ -665,8 +658,11 @@ const TIER_RULES = `Tiers, from most to least familiar:
 - invalid (0 points): not a correct answer to the prompt, or too vague or ambiguous to be on a curated answer list.
 
 Judge familiarity to the general public, not to experts.`;
+function examplesFor(q, a){
+  return logged().filter(r => !(r.q === q && norm(r.a) === norm(a))).slice(-40).map(r => ({ q: r.q, a: r.a, tier: r.tier }));
+}
 function calibText(q, a){
-  const ex = logged().filter(r => !(r.q === q && norm(r.a) === norm(a))).slice(-40)
+  const ex = examplesFor(q, a)
     .map(r => `- Prompt: ${JSON.stringify(r.q)} | Answer: ${JSON.stringify(r.a)} | Real tier: ${r.tier}`).join("\n");
   return ex ? "\nReal results this player recorded from the actual game. Use them to calibrate where the tier boundaries sit:\n" + ex + "\n" : "";
 }
@@ -686,7 +682,8 @@ async function estimate(pi){
   const a = (state.draft[key] || "").trim(); if (!a || !state.sample || state.busy[key]) return;
   state.busy[key] = true; delete state.err[key]; render();
   try {
-    const v = await state.sample.json(buildPrompt(p.q, a), { modelTier: "default" });
+    const v = STANDALONE ? await remote("estimate", { q: p.q, a, examples: examplesFor(p.q, a) })
+      : await state.sample.json(buildPrompt(p.q, a), { modelTier: "default" });
     const tier = T[v && v.tier] ? v.tier : null;
     if (!tier) throw new Error("bad");
     p.tries = (p.tries || []).filter(t => norm(t.a) !== norm(a));
@@ -713,38 +710,49 @@ let pack = {}, packByAnswer = {};
 }).catch(() => {});
 function packFor(q){ return pack[norm(q)] || []; }
 /* Standalone only: the lead photo of the best-matching Wikipedia article, freely licensed images only. */
-const WIKI_LS = "rarity-bench-wiki-v1";
+const WIKI_LS = "rarity-bench-wiki-v2";
 let wiki = {}; try { wiki = JSON.parse(localStorage.getItem(WIKI_LS) || "{}"); } catch(e){}
 const wikiPending = {};
-function wikiPhoto(answer){
-  const k = norm(answer);
-  if (k in wiki) return Promise.resolve(wiki[k]);
-  if (wikiPending[k]) return wikiPending[k];
-  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&gsrsearch=" + encodeURIComponent(answer)
+function wikiSearch(term){
+  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=4&gsrsearch=" + encodeURIComponent(term)
     + "&prop=pageimages%7Cinfo&piprop=thumbnail&pithumbsize=480&pilicense=free&inprop=url";
-  return wikiPending[k] = fetch(url).then(r => r.json()).then(j => {
-    const pg = j && j.query && j.query.pages ? Object.values(j.query.pages)[0] : null;
-    const src = pg && pg.thumbnail && pg.thumbnail.source, page = pg && pg.fullurl;
-    wiki[k] = src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src) && /^https:\/\//.test(page || "") ? { src, page, title: String(pg.title || answer) } : null;
-    try { localStorage.setItem(WIKI_LS, JSON.stringify(wiki)); } catch(e){}
-    return wiki[k];
-  }).catch(() => null);
+  return fetch(url).then(r => r.json()).then(j => {
+    const pages = j && j.query && j.query.pages ? Object.values(j.query.pages).sort((x, y) => (x.index || 0) - (y.index || 0)) : [];
+    for (const pg of pages){
+      const src = pg.thumbnail && pg.thumbnail.source, page = pg.fullurl;
+      if (src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src) && /^https:\/\/en\.wikipedia\.org\//.test(page || "")) return { src, page, title: String(pg.title || term) };
+    }
+    return null;
+  });
 }
-function fillPic(el, s, credit){
+/* Search with the prompt's category as a hint ("Kora" + "musical instrument"), then the answer alone. */
+function wikiPhoto(answer, q){
+  const k = norm(answer);
+  if (wiki[k]) return Promise.resolve(wiki[k]);
+  if (wikiPending[k]) return wikiPending[k];
+  const hint = String(q || "").replace(/^\s*name\s+(an?|the|one|some|any)?\s*/i, "").replace(/[?.!]+$/, "").trim();
+  return wikiPending[k] = (hint ? wikiSearch(answer + " " + hint) : Promise.resolve(null))
+    .then(hit => hit || wikiSearch(answer))
+    .then(hit => { wiki[k] = hit || false; if (hit){ try { localStorage.setItem(WIKI_LS, JSON.stringify(Object.fromEntries(Object.entries(wiki).filter(e => e[1])))); } catch(e){} } return hit; })
+    .catch(() => { delete wikiPending[k]; wiki[k] = false; return null; });
+}
+function fillPic(el, s, credit, q){
   const k = norm(s.a), e = packByAnswer[k]; el.replaceChildren();
   if (e && e.img) el.append(h("img", { src: e.img, alt: "Photo of " + s.a, loading: "lazy", width: 480, height: 360 }));
   else if (myPhotos[k]) el.append(h("img", { src: myPhotos[k], alt: "Your photo of " + s.a }));
   else if (STANDALONE && !(k in wiki)){
     el.append(h("span", { class: "label" }, "Finding photo…"));
-    wikiPhoto(s.a).then(() => { if (el.isConnected) fillPic(el, s, credit); });
+    wikiPhoto(s.a, q).then(() => { if (el.isConnected) fillPic(el, s, credit, q); });
   }
   else if (STANDALONE && wiki[k]){
-    el.append(h("img", { src: wiki[k].src, alt: "Photo of " + s.a, loading: "lazy", referrerpolicy: "no-referrer" }));
+    const im = h("img", { src: wiki[k].src, alt: "Photo of " + s.a, loading: "lazy", referrerpolicy: "no-referrer" });
+    im.addEventListener("error", () => { wiki[k] = false; if (credit) credit.hidden = true; fillPic(el, s, credit, q); });
+    el.append(im);
     if (credit){ credit.hidden = false; credit.href = wiki[k].page; credit.textContent = "Photo: Wikipedia, “" + wiki[k].title + "”. Tap for source and licence."; }
   }
   else {
     const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Add a photo of " + s.a });
-    file.addEventListener("change", () => { if (file.files[0]) addPhoto(k, file.files[0], () => fillPic(el, s)); });
+    file.addEventListener("change", () => { if (file.files[0]) addPhoto(k, file.files[0], () => fillPic(el, s, credit, q)); });
     el.append(file, h("button", { type: "button", class: "ghost", onclick: () => file.click() }, "Add a photo"));
   }
 }
@@ -798,7 +806,8 @@ List 6 real, verifiable, correct answers that most people would not think of: a 
 Reply with only a JSON array: [{"answer": string, "tier": one of "rare","deep_cut","krillion", "summary": string}]`;
   state.studyBusy[key] = true; delete state.studyErr[key]; state.studyOpen = true; renderDetail();
   try {
-    const v = await state.sample.json(ask, { modelTier: "default" });
+    const v = STANDALONE ? await remote(lookup ? "lookup" : "study", { q: p.q, a: lookup || "", have })
+      : await state.sample.json(ask, { modelTier: "default" });
     const list = (Array.isArray(v) ? v : []).filter(s => s && s.answer && s.summary && T[s.tier])
       .map(s => ({ a: String(s.answer).slice(0, 120), tier: s.tier, sum: String(s.summary).slice(0, 700), looked: !!lookup }));
     if (!list.length) throw new Error("bad");
@@ -867,7 +876,7 @@ function renderDetail(){
 
   /* real result */
   const real = p.real || { answer: "", tier: "" };
-  const rAns = h("input", { id: "real-ans", type: "text", value: real.answer || "", placeholder: "Answer you played", "aria-label": "Answer you played in the real game" });
+  const rAns = h("input", { id: "real-ans", type: "text", value: real.answer || "", placeholder: "Answer you played", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Answer you played in the real game" });
   const rSel = h("select", { id: "real-tier", "aria-label": "Tier the game gave" },
     h("option", { value: "" }, "Tier the game gave…"),
     TIERS.map(t => h("option", { value: t.k, selected: real.tier === t.k }, t.game)));
@@ -888,7 +897,7 @@ function renderDetail(){
   /* study */
   const notes = p.study || [], busy = !!state.studyBusy[key];
   const packLeft = packFor(p.q).filter(e => !notes.some(x => norm(x.a) === norm(e.a))).length;
-  const look = h("input", { id: "lookup", type: "text", placeholder: "Look up any answer", autocomplete: "off", "aria-label": "Look up an answer to this prompt" });
+  const look = h("input", { id: "lookup", type: "text", placeholder: "Look up any answer", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Look up an answer to this prompt" });
   const det = h("details", { class: "panel sect study", open: state.studyOpen },
     h("summary", {}, h("span", { class: "label" }, "Study prompt " + (pi+1) + " · " + notes.length + " notes · spoilers inside")),
     h("p", { class: "empty" }, "Short notes on obscure answers to “" + p.q + "”, so the next time a prompt like it comes up you know more than the obvious picks."),
@@ -901,7 +910,7 @@ function renderDetail(){
       const e = packByAnswer[norm(s.a)], cred = e && e.img && /^https:\/\//.test(e.src || "")
         ? h("a", { class: "credit", href: e.src, target: "_blank", rel: "noopener" }, "Photo: " + e.artist + " · " + e.license + " · Wikimedia Commons")
         : h("a", { class: "credit", hidden: true, target: "_blank", rel: "noopener" });
-      const pic = h("div", { class: "pic" }); fillPic(pic, s, cred);
+      const pic = h("div", { class: "pic" }); fillPic(pic, s, cred, p.q);
       return h("article", { class: "entry-note", style: "border-left-color:" + T[s.tier].css },
         pic,
         h("div", { class: "head" }, h("h3", {}, s.a), chip(s.tier),
@@ -940,7 +949,7 @@ function render(){
   let stageEl = null, stageTier = null;
   day.prompts.forEach((p, pi) => {
     const key = day.date + ":" + pi, busy = !!state.busy[key], t = cur(p);
-    const input = h("input", { id: "ans-" + pi, type: "text", value: state.draft[key] || "", placeholder: t ? "Try another answer" : "Your answer", autocomplete: "off", "aria-label": "Answer for prompt " + (pi+1),
+    const input = h("input", { id: "ans-" + pi, type: "text", value: state.draft[key] || "", placeholder: t ? "Try another answer" : "Your answer", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Answer for prompt " + (pi+1),
       oninput: e => { state.draft[key] = e.target.value; } });
     const form = h("form", { class: "ask", onsubmit: e => { e.preventDefault(); estimate(pi); } },
       input, h("button", { type: "submit", disabled: busy || !state.sample }, busy ? "Judging…" : "Estimate tier"));
@@ -1005,10 +1014,6 @@ $("savePrompts").addEventListener("click", () => {
   commit({ date: state.date, prompts: lines.map(q => keep[q] || { q, tries: [], real: null }) });
   state.editing = false; state.idx = 0; render();
 });
-if (STANDALONE){
-  $("passgrp").hidden = false; $("pass").value = passcode();
-  $("pass").addEventListener("change", e => { try { localStorage.setItem(PASS_LS, e.target.value.trim()); } catch(err){} });
-}
 $("prev").addEventListener("click", () => go(state.idx - 1, true));
 $("next").addEventListener("click", () => go(state.idx + 1, true));
 addEventListener("keydown", e => {

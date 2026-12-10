@@ -14,18 +14,25 @@ writes short notes on obscure answers and shows a reference photo for each.
 ## Deploy on Vercel
 
 1. Import this repository at vercel.com/new. No build settings are needed.
-2. In the project's Settings → Environment Variables, add:
-   - `ANTHROPIC_API_KEY` — a key from the Claude Console.
-   - `APP_PASSCODE` — any phrase you choose. The estimator refuses requests without it,
-     so a stranger who finds the URL can't spend your key.
-3. Redeploy, open the site, and type the passcode under **Prompt set** at the bottom.
+2. In the project's Settings → Environment Variables, add `ANTHROPIC_API_KEY`
+   (a key from the Claude Console), then redeploy.
 
-Without those two variables the site still loads; estimates and study notes are off.
+Without the key the site still loads; estimates and study notes are off.
 
-## Costs
+## Costs and safeguards
 
 Hosting on Vercel's free plan costs nothing. Each estimate or study request is a paid
-Claude API call billed to your key.
+Claude API call billed to your key, and the site has no login, so anyone who has the
+URL can use it. To keep that bounded:
+
+- The server writes every instruction itself. The page only sends a game prompt, an
+  answer and logged results, so the endpoint can't be used as a general Claude proxy.
+- Requests must come from the site's own pages, and are rate-limited per visitor and
+  per day. These counters are best effort on serverless hosting.
+- Each reply is capped in length.
+
+**Set a monthly spend limit on the key's workspace in the Claude Console.** That is the
+only hard ceiling.
 
 ## Photos
 
