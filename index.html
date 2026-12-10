@@ -207,6 +207,10 @@ footer{line-height:1.65;margin-top:8px}
         <button class="ghost" id="edit" type="button">Edit prompts</button>
       </div>
     </div>
+    <div class="grp" id="who" hidden>
+      <span class="label">Playing as</span>
+      <div class="row"><span class="calib" id="whoName"></span><button class="ghost sm" id="switchWho" type="button">Switch</button></div>
+    </div>
     <div class="grp">
       <span class="label">Estimator vs. real results</span>
       <span class="calib" id="calib">No real results logged yet</span>
@@ -543,11 +547,18 @@ function h(tag, props, ...kids){
 }
 function today(){ const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
 
-const state = { days:{}, date:today(), idx:0, editing:false, busy:{}, err:{}, draft:{}, store:"loading", sample:null, col:null, ignite:null, shown:0, studyOpen:false, studyBusy:{}, studyErr:{} };
+const state = { profile:"", syncNote:"", days:{}, date:today(), idx:0, editing:false, busy:{}, err:{}, draft:{}, store:"loading", sample:null, col:null, ignite:null, shown:0, studyOpen:false, studyBusy:{}, studyErr:{} };
 
 /* ---------- storage: account db when available, this browser otherwise ---------- */
-function lsLoad(){ try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch(e){ return {}; } }
-function lsSave(){ try { localStorage.setItem(LS, JSON.stringify(state.days)); } catch(e){} }
+/* On your own site each profile has its own copy in this browser, mirrored to the shared store. */
+const PROFILE_LS = "rarity-bench-profile";
+function lsKey(){ return state.profile ? LS + ":" + state.profile : LS; }
+function lsLoad(){ try { return JSON.parse(localStorage.getItem(lsKey()) || "{}"); } catch(e){ return {}; } }
+function lsSave(){ try { localStorage.setItem(lsKey(), JSON.stringify(state.days)); } catch(e){} }
+function pushDay(date, day){
+  return fetch("/api/data", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ profile: state.profile, date, day }) })
+    .then(r => { if (r.status === 401) location.reload(); if (!r.ok) throw new Error("save"); });
+}
 let writing = Promise.resolve();
 function saveDay(date){
   const day = state.days[date]; if (!day) return;
@@ -556,6 +567,35 @@ function saveDay(date){
     const copy = JSON.parse(JSON.stringify(day));
     writing = writing.then(() => state.col.doc(date).set(copy)).catch(() => { state.saveErr = true; render(); });
   }
+  if (state.store === "remote" && !day.example){
+    const copy = JSON.parse(JSON.stringify(day));
+    writing = writing.then(() => pushDay(date, copy)).then(() => { if (state.saveErr){ state.saveErr = false; render(); } })
+      .catch(() => { state.saveErr = true; render(); });
+  }
+}
+/* Own-site startup: pick a profile, then load that profile's sets from the shared store. */
+function cleanProfile(v){ const n = String(v || "").trim().toLowerCase().replace(/\s+/g, " "); return /^[a-z0-9][a-z0-9 _-]{0,23}$/.test(n) ? n : ""; }
+async function useProfile(name){
+  state.profile = name; state.store = "loading"; state.syncNote = ""; state.saveErr = false; state.idx = 0;
+  try { localStorage.setItem(PROFILE_LS, name); } catch(e){}
+  let local = lsLoad();
+  // sets saved on this device before profiles existed move to the first profile chosen here
+  try { const old = localStorage.getItem(LS); if (old){ local = Object.assign(JSON.parse(old), local); localStorage.removeItem(LS); } } catch(e){}
+  state.days = local; lsSave(); render();
+  try {
+    const r = await fetch("/api/data?profile=" + encodeURIComponent(name));
+    if (r.status === 401){ location.reload(); return; }
+    if (r.status === 503){ state.store = "local"; state.syncNote = "Syncing isn't set up on this site yet, so sets are saved in this browser only."; render(); return; }
+    if (!r.ok) throw new Error("load");
+    const remote = (await r.json()).days || {};
+    if (state.profile !== name) return;
+    state.days = Object.assign({}, local, remote); state.store = "remote"; lsSave();
+    for (const date of Object.keys(local)) if (!remote[date] && !local[date].example) saveDay(date);
+  } catch(e){
+    if (state.profile !== name) return;
+    state.store = "local"; state.syncNote = "Couldn't reach the shared store just now. Changes are kept in this browser; reload to try again.";
+  }
+  render();
 }
 /* Outside claude.ai (for example on Vercel) the estimator calls this site's own /api/ask.
    The server holds the API key and writes the prompts itself; the page only sends the
@@ -576,7 +616,12 @@ async function boot(){
   state.days = lsLoad();
   render();
   const use = window.claude && window.claude.use;
-  if (!use){ state.store = "local"; state.sample = webSample; render(); return; }
+  if (!use){
+    state.sample = webSample;
+    let saved = ""; try { saved = cleanProfile(localStorage.getItem(PROFILE_LS)); } catch(e){}
+    if (saved) useProfile(saved); else { state.store = "pick"; render(); }
+    return;
+  }
   use("sample").then(s => { state.sample = s; render(); });
   try {
     const got = await Promise.race([
@@ -936,8 +981,24 @@ function render(){
   renderScore(day); renderCalib();
 
   const status = $("status"); status.replaceChildren();
-  if (day && day.example) status.append(h("p", { class: "note" }, "These are example prompts so you can try the estimator. Choose Edit prompts to paste in a real set."));
-  if (state.store === "local") status.append(h("p", { class: "note" }, "Your sets are saved in this browser only."));
+  if (day && day.example && state.store !== "pick") status.append(h("p", { class: "note" }, "These are example prompts so you can try the estimator. Choose Edit prompts to paste in a real set."));
+  if (state.store === "local") status.append(h("p", { class: "note" }, state.syncNote || "Your sets are saved in this browser only."));
+  if (STANDALONE && state.profile){
+    $("who").hidden = false;
+    $("whoName").textContent = state.profile + (state.store === "remote" ? " · synced" : state.store === "loading" ? " · loading…" : " · this browser only");
+  }
+  if (state.store === "pick"){
+    const name = h("input", { id: "profileName", type: "text", maxlength: 24, placeholder: "Your name", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Your name" });
+    const msg = h("p", { class: "note err", hidden: true }, "Use letters and numbers, up to 24 characters.");
+    status.append(h("section", { class: "panel sect" },
+      h("div", { class: "label" }, "Who's playing?"),
+      h("p", { class: "empty" }, "Type your name to load your sets. Use the same name on every device and your history follows you. Each name keeps its own history."),
+      h("form", { class: "ask", onsubmit: e => { e.preventDefault(); const n = cleanProfile(name.value); if (n) useProfile(n); else msg.hidden = false; } },
+        name, h("button", { type: "submit" }, "Continue")),
+      msg));
+    $("deck").hidden = true; $("editor").hidden = true; $("detail").replaceChildren(); $("cards").replaceChildren();
+    return;
+  }
   if (state.saveErr) status.append(h("p", { class: "note err" }, "The last change didn't save to your account. It is still kept in this browser."));
   if (state.sample === null && state.store !== "loading") status.append(h("p", { class: "note err" }, "The estimator and study notes aren't available in this view. You can still log real results."));
 
@@ -1014,6 +1075,11 @@ $("savePrompts").addEventListener("click", () => {
   const keep = Object.fromEntries(((old && old.prompts) || []).map(p => [p.q, p]));
   commit({ date: state.date, prompts: lines.map(q => keep[q] || { q, tries: [], real: null }) });
   state.editing = false; state.idx = 0; render();
+});
+$("switchWho").addEventListener("click", () => {
+  try { localStorage.removeItem(PROFILE_LS); } catch(e){}
+  state.profile = ""; state.days = {}; state.store = "pick"; state.editing = false; $("who").hidden = true; render();
+  const n = $("profileName"); if (n) n.focus();
 });
 $("prev").addEventListener("click", () => go(state.idx - 1, true));
 $("next").addEventListener("click", () => go(state.idx + 1, true));

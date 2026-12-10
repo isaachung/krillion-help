@@ -26,6 +26,21 @@ passcode screen until they enter `APP_PASSCODE`; the browser is then remembered 
 days. If `APP_PASSCODE` is not set, the site stays locked. To sign everyone out, change
 the passcode and redeploy.
 
+## Syncing across devices
+
+Sets are saved in the browser and, when a database is connected, mirrored to it so
+they follow you across devices. Each person types a name once per device; each name
+keeps its own history. To turn syncing on:
+
+1. In Vercel, open the project → Storage → Create Database → Upstash for Redis
+   (free plan), and connect it to this project.
+2. Redeploy. Vercel adds the connection variables (`KV_REST_API_URL`,
+   `KV_REST_API_TOKEN`) automatically.
+
+Without a database the site still works and saves in each browser only. Photos you add
+yourself always stay in the browser they were added in. If the same day is edited on
+two devices at once, the last save wins.
+
 ## Costs and safeguards
 
 Hosting on Vercel's free plan costs nothing. Each estimate or study request is a paid
