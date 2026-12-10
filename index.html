@@ -563,6 +563,7 @@ function saveDay(date){
 const STANDALONE = !(window.claude && window.claude.use);
 async function remote(kind, data){
   const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(Object.assign({ kind }, data)) });
+  if (r.status === 401){ location.reload(); throw { code: "failed" }; }   // access cookie expired: show the lock page
   if (r.status === 503) throw { code: "no_key" };
   if (r.status === 429) throw { code: "rate_limited" };
   if (!r.ok) throw { code: "failed" };
