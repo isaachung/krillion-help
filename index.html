@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Rarity bench</title>
-<meta name="claude:search" content="A practice log for a daily rare-answer prompt game, themed as stargazing. You paste in a day's prompts, try answers, and get an estimated rarity tier and points for each, from a streetlight answer worth 10 up to a lone signal worth 100. As the day's total climbs toward 700, an animated WebGL night sky darkens from city dusk over a ridgeline to deep space, and each answered prompt lights a star in the set's constellation. You see one prompt at a time and swipe between them, every tier plays its own animation, and past answers are kept in a history. A study panel shows short notes on obscure answers with reference photos. You can record the tier the real game gave you, and the estimator learns from those results.">
+<meta name="claude:search" content="A practice log for a daily rare-answer prompt game, themed as stargazing. You paste in a day's prompts, try answers, and get an estimated rarity tier and points for each, from a streetlight answer worth 10 up to a lone signal worth 100. As the day's total climbs toward 700, an animated WebGL night sky darkens from city dusk over a ridgeline to deep space, and each answered prompt lights a star in the set's constellation. You see one prompt at a time and swipe between them, every tier plays its own animation, and past answers are kept in a history. A study panel writes short notes on obscure answers with links to photos and Wikipedia. You can record the tier the real game gave you, and the estimator learns from those results.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
@@ -145,18 +145,14 @@ button.sm{padding:8px 14px}
 footer{line-height:1.65;margin-top:8px}
 /* study notes with a picture */
 .notes{display:flex;flex-direction:column;gap:18px;margin-top:6px}
-.entry-note{display:grid;grid-template-columns:112px 1fr;grid-template-areas:"pic head" "sum sum" "cred cred";gap:14px 16px;align-items:start;padding:18px;border:1px solid var(--rule);border-left:3px solid var(--rule);border-radius:8px;background:rgba(255,255,255,.04)}
-.entry-note .pic{grid-area:pic;aspect-ratio:4/3;border-radius:6px;overflow:hidden;background:#0e1424;border:1px solid var(--rule);display:grid;place-items:center;text-align:center}
-.entry-note .pic img{width:100%;height:100%;object-fit:cover;display:block}
-.entry-note .pic .label{font-size:10px;padding:4px}
-.entry-note .pic button{padding:6px 8px;font-size:12px;font-weight:400}
-.entry-note .head{grid-area:head;display:flex;flex-direction:column;gap:8px;min-width:0}
+.entry-note{display:flex;flex-direction:column;gap:12px;padding:20px;border:1px solid var(--rule);border-left:3px solid var(--rule);border-radius:8px;background:rgba(255,255,255,.04)}
+.entry-note .head{display:flex;flex-direction:column;gap:8px;min-width:0}
 .entry-note h3{font-size:20px;line-height:1.2}
-.entry-note p{grid-area:sum;line-height:1.65;font-size:16px}
+.entry-note p{line-height:1.65;font-size:16px}
 .entry-note a{color:var(--accent);font-size:14px}
 .entry-note .links{gap:6px 18px}
-.entry-note .credit{grid-column:1/-1;font-family:var(--mono);font-size:10px;color:var(--muted);overflow-wrap:anywhere;line-height:1.5}
-@media (min-width:560px){.entry-note{grid-template-columns:168px 1fr;grid-template-areas:"pic head" "pic sum" "cred cred"}}
+
+
 </style>
 </head>
 <body>
@@ -208,8 +204,8 @@ footer{line-height:1.65;margin-top:8px}
       </div>
     </div>
     <div class="grp" id="who" hidden>
-      <span class="label">Playing as</span>
-      <div class="row"><span class="calib" id="whoName"></span><button class="ghost sm" id="switchWho" type="button">Switch</button></div>
+      <span class="label">Saved to</span>
+      <span class="calib" id="syncState"></span>
     </div>
     <div class="grp">
       <span class="label">Estimator vs. real results</span>
@@ -573,27 +569,29 @@ function saveDay(date){
       .catch(() => { state.saveErr = true; render(); });
   }
 }
-/* Own-site startup: pick a profile, then load that profile's sets from the shared store. */
-function cleanProfile(v){ const n = String(v || "").trim().toLowerCase().replace(/\s+/g, " "); return /^[a-z0-9][a-z0-9 _-]{0,23}$/.test(n) ? n : ""; }
-async function useProfile(name){
-  state.profile = name; state.store = "loading"; state.syncNote = ""; state.saveErr = false; state.idx = 0;
-  try { localStorage.setItem(PROFILE_LS, name); } catch(e){}
+/* Own-site startup: everyone who opens the site shares one history, kept in the shared store. */
+const SHARED = "shared";
+async function loadShared(){
+  state.profile = SHARED; state.store = "loading"; state.syncNote = "";
   let local = lsLoad();
-  // sets saved on this device before profiles existed move to the first profile chosen here
-  try { const old = localStorage.getItem(LS); if (old){ local = Object.assign(JSON.parse(old), local); localStorage.removeItem(LS); } } catch(e){}
+  // gather anything saved in this browser by earlier versions (no profile, or a named profile)
+  try {
+    const stale = [];
+    for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (k === LS || (k.indexOf(LS + ":") === 0 && k !== lsKey())) stale.push(k); }
+    for (const k of stale){ local = Object.assign(JSON.parse(localStorage.getItem(k) || "{}"), local); localStorage.removeItem(k); }
+    localStorage.removeItem(PROFILE_LS);
+  } catch(e){}
   state.days = local; lsSave(); render();
   try {
-    const r = await fetch("/api/data?profile=" + encodeURIComponent(name));
+    const r = await fetch("/api/data?profile=" + SHARED);
     if (r.status === 401){ location.reload(); return; }
     if (r.status === 503){ state.store = "local"; state.syncNote = "Syncing isn't set up on this site yet, so sets are saved in this browser only."; render(); return; }
     if (!r.ok) throw new Error("load");
     const remote = (await r.json()).days || {};
-    if (state.profile !== name) return;
     state.days = Object.assign({}, local, remote); state.store = "remote"; lsSave();
     for (const date of Object.keys(local)) if (!remote[date] && !local[date].example) saveDay(date);
   } catch(e){
-    if (state.profile !== name) return;
-    state.store = "local"; state.syncNote = "Couldn't reach the shared store just now. Changes are kept in this browser; reload to try again.";
+    state.store = "local"; state.syncNote = "Couldn't reach the shared history just now. Changes are kept in this browser; reload to try again.";
   }
   render();
 }
@@ -618,8 +616,7 @@ async function boot(){
   const use = window.claude && window.claude.use;
   if (!use){
     state.sample = webSample;
-    let saved = ""; try { saved = cleanProfile(localStorage.getItem(PROFILE_LS)); } catch(e){}
-    if (saved) useProfile(saved); else { state.store = "pick"; render(); }
+    loadShared();
     return;
   }
   use("sample").then(s => { state.sample = s; render(); });
@@ -744,90 +741,11 @@ function resetPrompt(pi){
   const day = currentDay(); day.prompts[pi].active = null; commit(day); render();
   const inp = $("ans-" + pi); if (inp) inp.focus({ preventScroll: true });
 }
-/* ---------- study photos: real photographs bundled with the app (pack.json + photos/),
-   or one you add yourself from your device. The page cannot load images from other sites. ---------- */
-const IMG_LS = "rarity-bench-photo-v1";
-let myPhotos = {}; try { myPhotos = JSON.parse(localStorage.getItem(IMG_LS) || "{}"); } catch(e){}
-let pack = {}, packByAnswer = {};
-(STANDALONE ? Promise.resolve({ ok: false }) : fetch("pack.json")).then(r => r.ok ? r.json() : {}).then(j => {
-  pack = j || {};
-  for (const list of Object.values(pack)) for (const e of list) packByAnswer[norm(e.a)] = e;
-  renderDetail();
-}).catch(() => {});
-function packFor(q){ return pack[norm(q)] || []; }
-/* Standalone only: the lead photo of the best-matching Wikipedia article, freely licensed images only. */
-const WIKI_LS = "rarity-bench-wiki-v2";
-let wiki = {}; try { wiki = JSON.parse(localStorage.getItem(WIKI_LS) || "{}"); } catch(e){}
-const wikiPending = {};
-function wikiSearch(term){
-  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=4&gsrsearch=" + encodeURIComponent(term)
-    + "&prop=pageimages%7Cinfo&piprop=thumbnail&pithumbsize=480&pilicense=free&inprop=url";
-  return fetch(url).then(r => r.json()).then(j => {
-    const pages = j && j.query && j.query.pages ? Object.values(j.query.pages).sort((x, y) => (x.index || 0) - (y.index || 0)) : [];
-    for (const pg of pages){
-      const src = pg.thumbnail && pg.thumbnail.source, page = pg.fullurl;
-      if (src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src) && /^https:\/\/en\.wikipedia\.org\//.test(page || "")) return { src, page, title: String(pg.title || term) };
-    }
-    return null;
-  });
-}
-/* Search with the prompt's category as a hint ("Kora" + "musical instrument"), then the answer alone. */
-function wikiPhoto(answer, q){
-  const k = norm(answer);
-  if (wiki[k]) return Promise.resolve(wiki[k]);
-  if (wikiPending[k]) return wikiPending[k];
-  const hint = String(q || "").replace(/^\s*name\s+(an?|the|one|some|any)?\s*/i, "").replace(/[?.!]+$/, "").trim();
-  return wikiPending[k] = (hint ? wikiSearch(answer + " " + hint) : Promise.resolve(null))
-    .then(hit => hit || wikiSearch(answer))
-    .then(hit => { wiki[k] = hit || false; if (hit){ try { localStorage.setItem(WIKI_LS, JSON.stringify(Object.fromEntries(Object.entries(wiki).filter(e => e[1])))); } catch(e){} } return hit; })
-    .catch(() => { delete wikiPending[k]; wiki[k] = false; return null; });
-}
-function fillPic(el, s, credit, q){
-  const k = norm(s.a), e = packByAnswer[k]; el.replaceChildren();
-  if (e && e.img) el.append(h("img", { src: e.img, alt: "Photo of " + s.a, loading: "lazy", width: 480, height: 360 }));
-  else if (myPhotos[k]) el.append(h("img", { src: myPhotos[k], alt: "Your photo of " + s.a }));
-  else if (STANDALONE && !(k in wiki)){
-    el.append(h("span", { class: "label" }, "Finding photo…"));
-    wikiPhoto(s.a, q).then(() => { if (el.isConnected) fillPic(el, s, credit, q); });
-  }
-  else if (STANDALONE && wiki[k]){
-    const im = h("img", { src: wiki[k].src, alt: "Photo of " + s.a, loading: "lazy", referrerpolicy: "no-referrer" });
-    im.addEventListener("error", () => { wiki[k] = false; if (credit) credit.hidden = true; fillPic(el, s, credit, q); });
-    el.append(im);
-    if (credit){ credit.hidden = false; credit.href = wiki[k].page; credit.textContent = "Photo: Wikipedia, “" + wiki[k].title + "”. Tap for source and licence."; }
-  }
-  else {
-    const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Add a photo of " + s.a });
-    file.addEventListener("change", () => { if (file.files[0]) addPhoto(k, file.files[0], () => fillPic(el, s, credit, q)); });
-    el.append(file, h("button", { type: "button", class: "ghost", onclick: () => file.click() }, "Add a photo"));
-  }
-}
-function addPhoto(k, blob, done){
-  const img = new Image(), url = URL.createObjectURL(blob);
-  img.onload = () => {
-    const c = document.createElement("canvas"); c.width = 480; c.height = 360;
-    const sc = Math.max(480 / img.width, 360 / img.height), w = img.width * sc, hh = img.height * sc;
-    c.getContext("2d").drawImage(img, (480 - w) / 2, (360 - hh) / 2, w, hh);
-    URL.revokeObjectURL(url);
-    myPhotos[k] = c.toDataURL("image/jpeg", .8);
-    const keys = Object.keys(myPhotos); if (keys.length > 60) for (const old of keys.slice(0, keys.length - 60)) delete myPhotos[old];
-    try { localStorage.setItem(IMG_LS, JSON.stringify(myPhotos)); } catch(e){}
-    done();
-  };
-  img.onerror = () => URL.revokeObjectURL(url);
-  img.src = url;
-}
-
 /* ---------- study notes ---------- */
 async function study(pi, lookup){
   const day = currentDay(); const p = day.prompts[pi]; const key = day.date + ":" + pi;
   if (state.studyBusy[key]) return;
   const have = (p.study || []).map(s => s.a);
-  const bundled = packFor(p.q).filter(e => !have.some(x => norm(x) === norm(e.a)));
-  if (!lookup && bundled.length){
-    p.study = (p.study || []).concat(bundled.map(e => ({ a: e.a, tier: e.tier, sum: e.sum }))).slice(0, 40);
-    commit(day); state.studyOpen = true; renderDetail(); return;
-  }
   if (!state.sample) return;
   const ask = lookup
     ? `A player of a daily word game wants to learn about one answer.
@@ -942,28 +860,22 @@ function renderDetail(){
 
   /* study */
   const notes = p.study || [], busy = !!state.studyBusy[key];
-  const packLeft = packFor(p.q).filter(e => !notes.some(x => norm(x.a) === norm(e.a))).length;
   const look = h("input", { id: "lookup", type: "text", placeholder: "Look up any answer", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Look up an answer to this prompt" });
   const det = h("details", { class: "panel sect study", open: state.studyOpen },
     h("summary", {}, h("span", { class: "label" }, "Study prompt " + (pi+1) + " · " + notes.length + " notes · spoilers inside")),
     h("p", { class: "empty" }, "Short notes on obscure answers to “" + p.q + "”, so the next time a prompt like it comes up you know more than the obvious picks."),
     h("div", { class: "row" },
-      h("button", { type: "button", disabled: busy || (!state.sample && !packLeft), onclick: () => study(pi) }, busy ? "Writing notes…" : packLeft ? "Show " + packLeft + " answers with photos" : notes.length ? "Find 6 more obscure answers" : "Find 6 obscure answers"),
+      h("button", { type: "button", disabled: busy || !state.sample, onclick: () => study(pi) }, busy ? "Writing notes…" : notes.length ? "Find 6 more obscure answers" : "Find 6 obscure answers"),
       h("form", { class: "ask grow", onsubmit: e => { e.preventDefault(); if (look.value.trim()) study(pi, look.value.trim()); } },
         look, h("button", { type: "submit", class: "ghost", disabled: busy || !state.sample }, "Look up"))),
     state.studyErr[key] ? h("p", { class: "note err" }, state.studyErr[key]) : null,
     h("div", { class: "notes" }, notes.map(s => {
-      const e = packByAnswer[norm(s.a)], cred = e && e.img && /^https:\/\//.test(e.src || "")
-        ? h("a", { class: "credit", href: e.src, target: "_blank", rel: "noopener" }, "Photo: " + e.artist + " · " + e.license + " · Wikimedia Commons")
-        : h("a", { class: "credit", hidden: true, target: "_blank", rel: "noopener" });
-      const pic = h("div", { class: "pic" }); fillPic(pic, s, cred, p.q);
       return h("article", { class: "entry-note", style: "border-left-color:" + T[s.tier].css },
-        pic,
         h("div", { class: "head" }, h("h3", {}, s.a), chip(s.tier),
           h("div", { class: "row links" },
             h("a", { href: "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(s.a), target: "_blank", rel: "noopener" }, "See photos"),
             h("a", { href: "https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(s.a), target: "_blank", rel: "noopener" }, "Wikipedia"))),
-        h("p", {}, s.sum), cred);
+        h("p", {}, s.sum));
     })));
   det.addEventListener("toggle", () => { state.studyOpen = det.open; });
   box.append(det);
@@ -981,24 +893,9 @@ function render(){
   renderScore(day); renderCalib();
 
   const status = $("status"); status.replaceChildren();
-  if (day && day.example && state.store !== "pick") status.append(h("p", { class: "note" }, "These are example prompts so you can try the estimator. Choose Edit prompts to paste in a real set."));
+  if (day && day.example) status.append(h("p", { class: "note" }, "These are example prompts so you can try the estimator. Choose Edit prompts to paste in a real set."));
   if (state.store === "local") status.append(h("p", { class: "note" }, state.syncNote || "Your sets are saved in this browser only."));
-  if (STANDALONE && state.profile){
-    $("who").hidden = false;
-    $("whoName").textContent = state.profile + (state.store === "remote" ? " · synced" : state.store === "loading" ? " · loading…" : " · this browser only");
-  }
-  if (state.store === "pick"){
-    const name = h("input", { id: "profileName", type: "text", maxlength: 24, placeholder: "Your name", autocomplete: "off", "data-lpignore": "true", "data-1p-ignore": true, "data-form-type": "other", "aria-label": "Your name" });
-    const msg = h("p", { class: "note err", hidden: true }, "Use letters and numbers, up to 24 characters.");
-    status.append(h("section", { class: "panel sect" },
-      h("div", { class: "label" }, "Who's playing?"),
-      h("p", { class: "empty" }, "Type your name to load your sets. Use the same name on every device and your history follows you. Each name keeps its own history."),
-      h("form", { class: "ask", onsubmit: e => { e.preventDefault(); const n = cleanProfile(name.value); if (n) useProfile(n); else msg.hidden = false; } },
-        name, h("button", { type: "submit" }, "Continue")),
-      msg));
-    $("deck").hidden = true; $("editor").hidden = true; $("detail").replaceChildren(); $("cards").replaceChildren();
-    return;
-  }
+  if (STANDALONE) $("syncState").textContent = state.store === "remote" ? "Shared history · synced" : state.store === "loading" ? "Loading shared history…" : "This browser only";
   if (state.saveErr) status.append(h("p", { class: "note err" }, "The last change didn't save to your account. It is still kept in this browser."));
   if (state.sample === null && state.store !== "loading") status.append(h("p", { class: "note err" }, "The estimator and study notes aren't available in this view. You can still log real results."));
 
@@ -1076,11 +973,7 @@ $("savePrompts").addEventListener("click", () => {
   commit({ date: state.date, prompts: lines.map(q => keep[q] || { q, tries: [], real: null }) });
   state.editing = false; state.idx = 0; render();
 });
-$("switchWho").addEventListener("click", () => {
-  try { localStorage.removeItem(PROFILE_LS); } catch(e){}
-  state.profile = ""; state.days = {}; state.store = "pick"; state.editing = false; $("who").hidden = true; render();
-  const n = $("profileName"); if (n) n.focus();
-});
+if (STANDALONE) $("who").hidden = false;
 $("prev").addEventListener("click", () => go(state.idx - 1, true));
 $("next").addEventListener("click", () => go(state.idx + 1, true));
 addEventListener("keydown", e => {

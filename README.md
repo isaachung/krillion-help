@@ -2,7 +2,7 @@
 
 A practice log for daily rare-answer prompt games. Paste in a day's prompts, try
 answers with no clock, and get an estimated rarity tier for each one. A study panel
-writes short notes on obscure answers and shows a reference photo for each.
+writes short notes on obscure answers, each with links to photos and Wikipedia.
 
 ## What's here
 
@@ -26,20 +26,18 @@ passcode screen until they enter `APP_PASSCODE`; the browser is then remembered 
 days. If `APP_PASSCODE` is not set, the site stays locked. To sign everyone out, change
 the passcode and redeploy.
 
-## Syncing across devices
+## Shared history
 
-Sets are saved in the browser and, when a database is connected, mirrored to it so
-they follow you across devices. Each person types a name once per device; each name
-keeps its own history. To turn syncing on:
+Everyone who opens the site shares one history: the same prompt sets, answers and
+logged results on every device. To turn that on:
 
 1. In Vercel, open the project → Storage → Create Database → Upstash for Redis
    (free plan), and connect it to this project.
 2. Redeploy. Vercel adds the connection variables (`KV_REST_API_URL`,
    `KV_REST_API_TOKEN`) automatically.
 
-Without a database the site still works and saves in each browser only. Photos you add
-yourself always stay in the browser they were added in. If the same day is edited on
-two devices at once, the last save wins.
+Without a database the site still works and saves in each browser only. If the same
+day is edited on two devices at once, the last save wins.
 
 ## Costs and safeguards
 
@@ -55,12 +53,6 @@ Claude API call billed to your key. Beyond the passcode:
 
 A monthly spend limit on the key's workspace in the Claude Console is still the only
 hard ceiling.
-
-## Photos
-
-Study cards show the lead image of the best-matching Wikipedia article, limited to
-freely licensed images, with a link to the source page for attribution and licence.
-You can also add your own photo to any card.
 
 ## Tier points
 
