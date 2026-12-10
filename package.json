@@ -1,0 +1,10 @@
+{
+  "name": "krillion-help",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Rarity bench: a practice log for daily rare-answer prompt games.",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0"
+  }
+}

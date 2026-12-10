@@ -1,0 +1,47 @@
+# Rarity bench
+
+A practice log for daily rare-answer prompt games. Paste in a day's prompts, try
+answers with no clock, and get an estimated rarity tier for each one. A study panel
+writes short notes on obscure answers and shows a reference photo for each.
+
+## What's here
+
+- `index.html` — the whole app: a WebGL night sky (Three.js, GLSL, GSAP), the prompt
+  deck, history, and study notes. Your sets are saved in the browser you use.
+- `api/ask.js` — a small server function that sends one prompt to Claude and returns
+  the text. The API key stays on the server.
+
+## Deploy on Vercel
+
+1. Import this repository at vercel.com/new. No build settings are needed.
+2. In the project's Settings → Environment Variables, add:
+   - `ANTHROPIC_API_KEY` — a key from the Claude Console.
+   - `APP_PASSCODE` — any phrase you choose. The estimator refuses requests without it,
+     so a stranger who finds the URL can't spend your key.
+3. Redeploy, open the site, and type the passcode under **Prompt set** at the bottom.
+
+Without those two variables the site still loads; estimates and study notes are off.
+
+## Costs
+
+Hosting on Vercel's free plan costs nothing. Each estimate or study request is a paid
+Claude API call billed to your key.
+
+## Photos
+
+Study cards show the lead image of the best-matching Wikipedia article, limited to
+freely licensed images, with a link to the source page for attribution and licence.
+You can also add your own photo to any card.
+
+## Tier points
+
+| Tier | Points |
+|---|---|
+| Plankton | 10 |
+| Too clever | 15 |
+| Schooler | 30 |
+| Rare | 60 |
+| Deep cut | 85 |
+| One in a krillion | 100 |
+
+Tiers are estimates from a language model, not the real game's scoring.

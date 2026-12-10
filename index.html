@@ -1,0 +1,1034 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rarity bench</title>
+<meta name="claude:search" content="A practice log for a daily rare-answer prompt game, themed as stargazing. You paste in a day's prompts, try answers, and get an estimated rarity tier and points for each, from a streetlight answer worth 10 up to a lone signal worth 100. As the day's total climbs toward 700, an animated WebGL night sky darkens from city dusk over a ridgeline to deep space, and each answered prompt lights a star in the set's constellation. You see one prompt at a time and swipe between them, every tier plays its own animation, and past answers are kept in a history. A study panel shows short notes on obscure answers with reference photos. You can record the tier the real game gave you, and the estimator learns from those results.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* layout: one column of glass ledger cards over a live shader sky; the sky is the scoreboard.
+     Single dark theme by choice: the page is a night sky. */
+  color-scheme:dark;
+  --night:#070a14; --glass:rgba(9,13,26,.66); --ink:#eaf0f7; --muted:#a3b2c6; --rule:rgba(190,210,240,.18);
+  --accent:#9cc9ff; --warn:#ffa27a;
+  --t1:#f0a04b; --t2:#f3d28a; --t3:#c4e6ff; --t4:#7fb2ff; --t5:#cfa6ff;
+  --display:"Bricolage Grotesque",system-ui,sans-serif;
+  --mono:"JetBrains Mono",ui-monospace,Menlo,monospace;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0}
+body{background:var(--night);color:var(--ink);font-family:var(--display);font-size:16px;line-height:1.45}
+#sky{position:fixed;inset:0;width:100%;height:100%;display:block;z-index:0}
+main{position:relative;z-index:1;max-width:720px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+header{min-height:clamp(250px,38vh,380px);display:flex;flex-direction:column;justify-content:flex-end}
+#lit{margin-top:10px;color:var(--ink);text-shadow:0 1px 10px rgba(0,0,0,.8)}
+h1{font-size:clamp(36px,10vw,60px);font-weight:800;letter-spacing:-.03em;line-height:.95;margin:0;text-wrap:balance;text-shadow:0 2px 24px rgba(0,0,0,.5)}
+h1 span{color:var(--accent)}
+.sub{color:var(--ink);opacity:.86;margin:8px 0 0;max-width:52ch;text-shadow:0 1px 12px rgba(0,0,0,.7)}
+.label{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.panel{background:var(--glass);border:1px solid var(--rule);border-radius:10px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.score{padding:16px;display:flex;flex-direction:column;gap:12px}
+.score .top{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;justify-content:space-between}
+.total{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:34px;font-weight:600;line-height:1}
+.total small{font-size:14px;color:var(--muted);font-weight:400}
+.zone{font-weight:600;font-size:18px}
+.track{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--t1),var(--t2) 28%,var(--t3) 55%,var(--t4) 78%,var(--t5));opacity:.9}
+.track i{position:absolute;top:-5px;left:0;width:4px;height:20px;margin-left:-2px;background:var(--ink);border-radius:2px;box-shadow:0 0 10px #fff}
+.zones{display:grid;grid-template-columns:repeat(5,1fr);font-family:var(--mono);font-size:10px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);gap:4px}
+.bar{display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;padding:14px 16px}
+.bar .grp{display:flex;flex-direction:column;gap:4px}
+.calib{font-family:var(--mono);font-size:13px;font-variant-numeric:tabular-nums}
+input,select,textarea,button{font:inherit;color:var(--ink)}
+input,select,textarea{background:rgba(255,255,255,.06);border:1px solid var(--rule);border-radius:6px;padding:9px 10px;min-width:0}
+select option{background:#101626;color:var(--ink)}
+input::placeholder,textarea::placeholder{color:var(--muted);opacity:.8}
+textarea{width:100%;min-height:190px;font-family:var(--mono);font-size:14px;resize:vertical}
+button{cursor:pointer;border-radius:6px;border:1px solid var(--ink);background:var(--ink);color:#0a0f1c;padding:9px 14px;font-weight:600}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--rule)}
+button:disabled{opacity:.55;cursor:wait}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.note{font-size:14px;color:var(--ink);background:var(--glass);border-left:3px solid var(--t2);padding:6px 10px;border-radius:0 6px 6px 0;margin:0 0 8px}
+.note.err{border-color:var(--warn);color:var(--warn)}
+.editor{padding:14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.entry{padding:16px;display:flex;flex-direction:column;gap:12px}
+.entry h2{margin:0;font-size:21px;font-weight:600;line-height:1.2;text-wrap:balance;overflow-wrap:anywhere}
+.entry .num{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.ask{display:flex;gap:8px}
+.ask input{flex:1}
+.tries{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+.tries li{border-top:1px dashed var(--rule);padding:10px 0;display:grid;grid-template-columns:1fr auto;gap:4px 12px;align-items:center}
+.tries .ans{font-weight:600;overflow-wrap:anywhere}
+.tries .why{grid-column:1/-1;color:var(--muted);font-size:14px}
+.verdict{display:flex;flex-direction:column;align-items:flex-end;gap:4px}
+.chip{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;white-space:nowrap}
+.chip b{font-variant-numeric:tabular-nums;font-size:14px}
+.scale{display:flex;gap:3px}
+.scale i{width:18px;height:8px;border:1px solid var(--rule);border-radius:2px}
+.scale i.on:nth-child(1){background:var(--t1);border-color:var(--t1)}
+.scale i.on:nth-child(2){background:var(--t2);border-color:var(--t2)}
+.scale i.on:nth-child(3){background:var(--t3);border-color:var(--t3)}
+.scale i.on:nth-child(4){background:var(--t4);border-color:var(--t4)}
+.scale i.on:nth-child(5){background:var(--t5);border-color:var(--t5);box-shadow:0 0 8px var(--t5)}
+.scale.clever i.on{border-style:dashed;border-color:var(--warn)}
+.real{border-top:1px solid var(--rule);padding-top:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.real input{flex:1 1 140px}
+.real .match{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.key{padding:12px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:8px 16px;font-family:var(--mono);font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.key span{display:flex;gap:8px;align-items:center}
+.key b{color:var(--ink);font-variant-numeric:tabular-nums;margin-left:auto}
+.key i{width:10px;height:10px;flex:none;border-radius:50%}
+#deck{min-width:0;display:flex;flex-direction:column;gap:10px}
+.decknav{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.dots{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.dot{width:14px;height:14px;padding:0;border-radius:50%;border:1px solid var(--muted);background:transparent}
+.dot.on{outline:2px solid var(--ink);outline-offset:3px}
+#cards{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;gap:0;border-radius:10px}
+#cards::-webkit-scrollbar{display:none}
+.card{flex:0 0 100%;min-width:0;scroll-snap-align:start;padding:18px;display:flex;flex-direction:column;gap:14px}
+.card h2{margin:0;font-size:clamp(24px,6vw,32px);font-weight:600;line-height:1.15;text-wrap:balance;overflow-wrap:anywhere}
+.card .num{font-family:var(--mono);font-size:12px;color:var(--accent)}
+.stage{border:1px solid var(--rule);border-left:4px solid var(--tc,var(--rule));border-radius:8px;padding:14px;display:flex;flex-direction:column;gap:10px;background:rgba(255,255,255,.04);min-height:150px}
+.stage.idle{justify-content:center}
+.stage .played{font-size:20px;font-weight:600;overflow-wrap:anywhere}
+.stage .pts{font-family:var(--mono);font-size:40px;font-weight:600;line-height:1;color:var(--tc);font-variant-numeric:tabular-nums}
+.stage .tname{font-size:24px;font-weight:800;color:var(--tc);letter-spacing:-.01em}
+.stage .tname small{font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0}
+.stage .why{margin:0;color:var(--muted);font-size:15px}
+.between{justify-content:space-between}
+.sect{padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.empty{margin:0;color:var(--muted);font-size:14px}
+.now{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:.08em;color:var(--accent);font-weight:400}
+.acts{grid-column:1/-1}
+button.sm{padding:5px 10px;font-size:13px;font-weight:400}
+.sect .real{border-top:0;padding-top:0}
+.study summary{cursor:pointer}
+.study .grow{flex:1 1 240px}
+.entry-note{border-left:3px solid var(--rule);padding:4px 0 4px 12px;display:flex;flex-direction:column;gap:4px}
+.entry-note h3{margin:0;font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.entry-note p{margin:0;color:var(--ink);opacity:.9;font-size:15px;max-width:65ch}
+footer{color:var(--muted);font-size:13px;text-shadow:0 1px 10px rgba(0,0,0,.8)}
+@media (max-width:420px){.ask{flex-direction:column}}
+
+/* roomier rhythm */
+body{line-height:1.6}
+main{gap:28px;padding:32px 18px 80px}
+.sub{margin-top:14px}
+#lit{margin-top:18px}
+.score{padding:22px;gap:18px}
+.bar{padding:20px 22px;gap:20px}
+.bar .grp{gap:10px}
+.key{padding:18px 22px;gap:14px 28px}
+.note{padding:10px 14px;margin:0 0 12px}
+#deck{gap:16px}
+.card{padding:26px 22px;gap:22px}
+.card h2{margin-top:10px}
+.ask{gap:10px}
+input,select,textarea{padding:12px 14px}
+button{padding:12px 18px}
+button.sm{padding:8px 14px}
+.dots{gap:12px}
+.stage{padding:22px 20px;gap:18px}
+.stage .played{margin-top:6px}
+.row{gap:12px}
+.sect{padding:22px;gap:18px}
+#detail{gap:22px!important}
+.tries li{padding:18px 0;gap:12px 16px}
+.tries li:first-child{border-top:0;padding-top:4px}
+.verdict{gap:8px}
+.editor{padding:22px;gap:16px}
+.real{gap:12px}
+footer{line-height:1.65;margin-top:8px}
+/* study notes with a picture */
+.notes{display:flex;flex-direction:column;gap:18px;margin-top:6px}
+.entry-note{display:grid;grid-template-columns:112px 1fr;grid-template-areas:"pic head" "sum sum" "cred cred";gap:14px 16px;align-items:start;padding:18px;border:1px solid var(--rule);border-left:3px solid var(--rule);border-radius:8px;background:rgba(255,255,255,.04)}
+.entry-note .pic{grid-area:pic;aspect-ratio:4/3;border-radius:6px;overflow:hidden;background:#0e1424;border:1px solid var(--rule);display:grid;place-items:center;text-align:center}
+.entry-note .pic img{width:100%;height:100%;object-fit:cover;display:block}
+.entry-note .pic .label{font-size:10px;padding:4px}
+.entry-note .pic button{padding:6px 8px;font-size:12px;font-weight:400}
+.entry-note .head{grid-area:head;display:flex;flex-direction:column;gap:8px;min-width:0}
+.entry-note h3{font-size:20px;line-height:1.2}
+.entry-note p{grid-area:sum;line-height:1.65;font-size:16px}
+.entry-note a{color:var(--accent);font-size:14px}
+.entry-note .links{gap:6px 18px}
+.entry-note .credit{grid-column:1/-1;font-family:var(--mono);font-size:10px;color:var(--muted);overflow-wrap:anywhere;line-height:1.5}
+@media (min-width:560px){.entry-note{grid-template-columns:168px 1fr;grid-template-areas:"pic head" "pic sum" "cred cred"}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+  <header>
+    <h1>Rarity <span>bench</span></h1>
+    <p class="sub">Common answers are streetlights: everyone sees them. Rare ones are faint stars. Try answers with no clock and watch how dark your sky gets.</p>
+    <div class="label" id="lit">Constellation for this set</div>
+  </header>
+
+  <section class="panel score" aria-label="Score for this set">
+    <div class="top">
+      <div><span class="label">Sky for this set</span><div class="zone" id="zone">City dusk</div></div>
+      <div class="total"><span id="total">0</span><small> / <span id="max">700</span></small></div>
+    </div>
+    <div class="track"><i id="marker"></i></div>
+    <div class="zones"><span>City dusk</span><span>Suburb</span><span>Dark site</span><span>High desert</span><span>Deep space</span></div>
+  </section>
+
+  <div id="status"></div>
+
+  <section id="deck" aria-label="Prompts">
+    <div class="decknav">
+      <button class="ghost" id="prev" type="button" aria-label="Previous prompt">‹ Prev</button>
+      <div class="dots" id="dots"></div>
+      <button class="ghost" id="next" type="button" aria-label="Next prompt">Next ›</button>
+    </div>
+    <div id="cards" tabindex="0" aria-label="Prompt cards. Use left and right arrow keys to move between prompts."></div>
+  </section>
+
+  <section id="detail" style="display:flex;flex-direction:column;gap:14px"></section>
+
+  <section id="editor" class="panel editor" hidden>
+    <label class="label" for="paste">Prompts for this day, one per line</label>
+    <textarea id="paste" placeholder="Paste the day's seven prompts here, one per line"></textarea>
+    <div class="row">
+      <button id="savePrompts" type="button">Save prompts</button>
+      <button class="ghost" id="cancelEdit" type="button">Cancel</button>
+    </div>
+  </section>
+
+  <section class="panel bar">
+    <div class="grp">
+      <label class="label" for="day">Prompt set</label>
+      <div class="row">
+        <input type="date" id="day">
+        <button class="ghost" id="edit" type="button">Edit prompts</button>
+      </div>
+    </div>
+    <div class="grp" id="passgrp" hidden>
+      <label class="label" for="pass">Passcode</label>
+      <input type="password" id="pass" autocomplete="off" placeholder="Needed for estimates">
+    </div>
+    <div class="grp">
+      <span class="label">Estimator vs. real results</span>
+      <span class="calib" id="calib">No real results logged yet</span>
+    </div>
+  </section>
+
+  <div class="panel key" aria-label="Tier key: name here, name in the game, points">
+    <span><i style="background:var(--t1)"></i>Streetlight · plankton<b>10</b></span>
+    <span><i style="background:var(--t2)"></i>Constellation · schooler<b>30</b></span>
+    <span><i style="background:var(--t3)"></i>Faint star · rare<b>60</b></span>
+    <span><i style="background:var(--t4)"></i>Deep field · deep cut<b>85</b></span>
+    <span><i style="background:var(--t5)"></i>Lone signal · one in a krillion<b>100</b></span>
+    <span><i style="background:var(--warn)"></i>Too clever<b>15</b></span>
+  </div>
+
+  <footer>Tiers and study notes are written by a language model, tuned by the real results you log. The real game scores against its own answer lists, so treat a verdict as a second opinion and check a fact before you rely on it. The total counts the current answer on each prompt.</footer>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script>
+/* ---------- sky scene: layered WebGL. uAlt 0 = city dusk, 1 = deep space ---------- */
+const sky = { alt: 0, set(){}, stars(){}, ignite(){}, select(){} };
+(function(){
+  if (!window.THREE) return;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("sky"), antialias: true, powerPreference: "low-power" }); }
+  catch(e){ return; }
+  renderer.autoClear = false;
+
+  /* layer 1: atmosphere, nebula, skyline, meteor (one fragment shader) */
+  const bgScene = new THREE.Scene(), bgCam = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+  const U = { uRes:{value:new THREE.Vector2(1,1)}, uTime:{value:0}, uAlt:{value:0}, uMouse:{value:new THREE.Vector2(0,0)}, uMets:{value:[0,1,2,3,4].map(() => new THREE.Vector3(0,0,-1))}, uFlash:{value:new THREE.Vector4(0,0,0,0)}, uWave:{value:new THREE.Vector3(0,0,-1)}, uScroll:{value:0} };
+  const frag = `
+precision highp float;
+uniform vec2 uRes; uniform float uTime; uniform float uAlt; uniform vec2 uMouse; uniform vec3 uMets[5]; uniform vec4 uFlash; uniform vec3 uWave; uniform float uScroll;
+float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x), mix(hash(i+vec2(0.,1.)),hash(i+vec2(1.,1.)),f.x), f.y); }
+float fbm(vec2 p){ float a=.5, s=0.; for(int i=0;i<5;i++){ s+=a*noise(p); p=p*2.03+vec2(17.1,9.2); a*=.5; } return s; }
+float dots(vec2 uv, float scale, float thresh, float tws){
+  vec2 g=uv*scale; vec2 id=floor(g); vec2 f=fract(g)-.5;
+  float h=hash(id);
+  vec2 off=(vec2(hash(id+3.1),hash(id+7.7))-.5)*.7;
+  float d=length(f-off);
+  float size=mix(.04,.1,hash(id+1.3));
+  float tw=.7+.3*sin(uTime*tws*(1.+3.*hash(id+5.))+h*40.);
+  return step(thresh,h)*smoothstep(size,0.,d)*tw;
+}
+void main(){
+  vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y; float y=gl_FragCoord.y/uRes.y;
+  vec2 p=uv+uMouse*.02+vec2(uTime*.003,uScroll*.05);
+  float a=smoothstep(0.,1.,uAlt);
+  vec3 dusk=mix(vec3(.52,.25,.12), vec3(.06,.07,.19), smoothstep(0.,.62,y));
+  vec3 space=mix(vec3(.03,.04,.09), vec3(.006,.008,.025), y);
+  vec3 col=mix(dusk,space,smoothstep(0.,.75,a));
+  // light-pollution dome with drifting cloud
+  float haze=exp(-y*4.2)*(1.-a);
+  col+=vec3(.95,.5,.2)*haze*(.2+.3*fbm(vec2(p.x*2.+uTime*.02,y*6.)));
+  // galactic band and nebula, revealed by darkness
+  float n=fbm(p*1.6+vec2(0.,uTime*.012)); float n2=fbm(p*3.1+n*1.6);
+  float bandc=(uv.y-uv.x*.45-.12)*2.4;
+  float band=exp(-bandc*bandc);
+  float dust=smoothstep(.35,.7,fbm(p*5.+vec2(3.,1.)))*exp(-bandc*bandc*6.);
+  vec3 neb=mix(vec3(.12,.24,.62), vec3(.6,.24,.6), n2)*pow(n,2.2)*(.8+2.*band);
+  neb+=vec3(.55,.5,.45)*band*.12; neb*=1.-.7*dust;
+  col+=neb*smoothstep(.3,1.,a)*1.2;
+  // unresolved star dust, densest in the band
+  float s=dots(p+9.,90.,mix(1.01,.55,a),1.)*.4 + dots(p+21.,170.,mix(1.01,.45,a),1.)*.3*(.3+band);
+  col+=vec3(.88,.94,1.)*s*mix(.4,1.,a);
+  // meteors
+  for(int i=0;i<5;i++){
+    vec3 m=uMets[i];
+    if(m.z>=0.){
+      vec2 dir=normalize(vec2(-.82,-.42));
+      vec2 head=m.xy+dir*m.z*1.5;
+      vec2 tail=head-dir*(.04+.3*sin(3.14159*m.z));
+      vec2 pa=uv-head, ba=tail-head; float hh=clamp(dot(pa,ba)/dot(ba,ba),0.,1.);
+      float d=length(pa-ba*hh);
+      col+=vec3(.9,.96,1.)*(smoothstep(.006,0.,d)*(1.-hh)+smoothstep(.03,0.,length(pa))*.6)*sin(3.14159*m.z)*1.6;
+    }
+  }
+  // bloom from a newly lit star (cool) or from the town below (warm), and a shockwave ring
+  vec2 fd=uv-uFlash.xy;
+  col+=mix(vec3(.78,.86,1.),vec3(1.,.58,.22),uFlash.w)*uFlash.z*exp(-dot(fd,fd)*mix(7.,3.,uFlash.w));
+  if(uWave.z>=0.){
+    float wr=length(uv-uWave.xy);
+    col+=vec3(.82,.74,1.)*smoothstep(.04,0.,abs(wr-uWave.z))*max(0.,1.-uWave.z/1.6);
+    col+=vec3(.5,.4,.9)*smoothstep(uWave.z,uWave.z-.5,wr)*.12*max(0.,1.-uWave.z/1.6);
+  }
+  // two ridgelines with atmospheric perspective, and town lights in the valley
+  float rx=uv.x+uMouse.x*.012;
+  float far=-.5+.15+.07*fbm(vec2(rx*1.4+5.,9.))+uScroll*.04;
+  float near=-.5+.07+.08*fbm(vec2((uv.x+uMouse.x*.03)*2.3,3.))+.012*noise(vec2(uv.x*18.,7.))+uScroll*.09;
+  vec3 farc=mix(col,vec3(.05,.05,.11),.8)+vec3(.9,.45,.18)*.05*(1.-a);
+  col=mix(col,farc,smoothstep(far+.003,far-.003,uv.y));
+  float town=dots(vec2(rx,uv.y-uScroll*.04),75.,.72,.6)*smoothstep(far-.01,far-.05,uv.y);
+  col+=vec3(1.,.72,.36)*town*(1.-.8*a)*1.4;
+  col=mix(col,vec3(.012,.014,.03),smoothstep(near+.003,near-.003,uv.y));
+  col*=1.-.2*dot(uv,uv);
+  col+=(hash(gl_FragCoord.xy+fract(uTime))-.5)*.014;
+  gl_FragColor=vec4(col,1.);
+}`;
+  bgScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2), new THREE.ShaderMaterial({ uniforms: U, fragmentShader: frag, vertexShader: "void main(){gl_Position=vec4(position,1.);}", depthTest: false })));
+
+  /* layer 2: 3D star volume with depth parallax */
+  const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(50, 1, .1, 100); cam.position.z = 5;
+  const VIEW_H = 2 * 5 * Math.tan(25 * Math.PI / 180);
+  const N = 2400, pos = new Float32Array(N*3), aSize = new Float32Array(N), aSeed = new Float32Array(N);
+  let r = 1234567; const rnd = () => (r = (r * 1664525 + 1013904223) >>> 0) / 4294967296;
+  for (let i = 0; i < N; i++){
+    pos[i*3] = (rnd()-.5)*26; pos[i*3+1] = (rnd()-.5)*16; pos[i*3+2] = -1 - rnd()*14;
+    aSeed[i] = rnd(); aSize[i] = .7 + 2.4*Math.pow(1-aSeed[i], 2) + rnd()*.5;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute("aSize", new THREE.BufferAttribute(aSize, 1));
+  geo.setAttribute("aSeed", new THREE.BufferAttribute(aSeed, 1));
+  const PU = { uTime: U.uTime, uAlt: U.uAlt, uPix: { value: 1 } };
+  const field = new THREE.Points(geo, new THREE.ShaderMaterial({
+    uniforms: PU, transparent: true, depthTest: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute float aSize; attribute float aSeed; uniform float uTime,uAlt,uPix; varying float vA; varying float vSeed;
+      void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*mv;
+        float tw=.68+.32*sin(uTime*(.8+2.5*aSeed)+aSeed*60.);
+        float vis=smoothstep(aSeed*.85-.05, aSeed*.85+.12, uAlt+.07);
+        vA=tw*vis; vSeed=aSeed; gl_PointSize=aSize*uPix*(7./-mv.z); }`,
+    fragmentShader: `precision highp float; varying float vA; varying float vSeed;
+      void main(){ vec2 c=gl_PointCoord-.5; float d=length(c); float core=smoothstep(.5,0.,d); core*=core;
+        float spike=max(0.,1.-abs(c.x)*40.)*max(0.,1.-abs(c.y)*2.2)+max(0.,1.-abs(c.y)*40.)*max(0.,1.-abs(c.x)*2.2);
+        vec3 tint=mix(vec3(.72,.84,1.),vec3(1.,.86,.7),fract(vSeed*7.3));
+        gl_FragColor=vec4(tint,(core+spike*.3*step(vSeed,.12))*vA); }`
+  }));
+  scene.add(field);
+
+  /* layer 3: the set's constellation, one star per prompt. Glow texture is drawn here, not loaded. */
+  function glowTexture(){
+    const c = document.createElement("canvas"); c.width = c.height = 256; const x = c.getContext("2d");
+    const g = x.createRadialGradient(128,128,0,128,128,128);
+    g.addColorStop(0,"rgba(255,255,255,1)"); g.addColorStop(.08,"rgba(255,255,255,.95)"); g.addColorStop(.22,"rgba(255,255,255,.32)"); g.addColorStop(.5,"rgba(255,255,255,.08)"); g.addColorStop(1,"rgba(255,255,255,0)");
+    x.fillStyle = g; x.fillRect(0,0,256,256);
+    x.globalCompositeOperation = "lighter";
+    for (const [w,hh] of [[250,2.5],[2.5,250]]){
+      const s = x.createRadialGradient(128,128,0,128,128,125); s.addColorStop(0,"rgba(255,255,255,.9)"); s.addColorStop(1,"rgba(255,255,255,0)");
+      x.fillStyle = s; x.fillRect(128-w/2,128-hh/2,w,hh);
+    }
+    return new THREE.CanvasTexture(c);
+  }
+  function ringTexture(){
+    const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d");
+    x.strokeStyle = "#fff"; x.lineWidth = 3; x.beginPath(); x.arc(64,64,56,0,Math.PI*2); x.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+  function dashTexture(){
+    const c = document.createElement("canvas"); c.width = c.height = 128; const x = c.getContext("2d");
+    x.strokeStyle = "#fff"; x.lineWidth = 3; x.setLineDash([14,14]); x.beginPath(); x.arc(64,64,56,0,Math.PI*2); x.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+  const glow = glowTexture(), ring = ringTexture();
+  const LOOK = { plankton:[0xf0a04b,.34], schooler:[0xf3d28a,.44], too_clever:[0xffa27a,.38], rare:[0xc4e6ff,.62], deep_cut:[0x7fb2ff,.8], krillion:[0xcfa6ff,1.1], invalid:[0x8791a3,.2] };
+  const con = new THREE.Group(); scene.add(con);
+  const sprites = [], rings = [];
+  const lineGeo = new THREE.BufferGeometry();
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x9cc9ff, transparent: true, opacity: .38, blending: THREE.AdditiveBlending, depthTest: false }));
+  con.add(line);
+  const sel = new THREE.Sprite(new THREE.SpriteMaterial({ map: dashTexture(), color: 0xeaf0f7, transparent: true, opacity: .55, depthTest: false }));
+  sel.visible = false; con.add(sel);
+  let current = [], seedKey = "", viewW = VIEW_H;
+  function anchors(n, key){
+    let s = 2166136261; for (const ch of key) s = Math.imul(s ^ ch.charCodeAt(0), 16777619) >>> 0;
+    const f = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
+    const out = [], w = Math.min(viewW * .84, 6.4);
+    for (let i = 0; i < n; i++){
+      const rx = (i + .5 + (f()-.5)*.5) / n, ry = f();
+      out.push(new THREE.Vector3((rx-.5)*w, VIEW_H/2 - VIEW_H*(.06 + .2*ry), 0));
+    }
+    return out;
+  }
+  function placeSel(){
+    const sp = sprites[selIdx];
+    sel.visible = !!(sp && sp.visible && selIdx < current.length);
+    if (sel.visible){ sel.position.copy(sp.position); const s = Math.max(.42, sp.userData.s * .7); sel.scale.set(s, s, 1); }
+  }
+  function layout(){
+    const pts = anchors(current.length, seedKey), lit = [];
+    current.forEach((tier, i) => {
+      if (!sprites[i]){
+        sprites[i] = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, transparent: true, blending: THREE.AdditiveBlending, depthTest: false }));
+        sprites[i].userData = { k: 1, s: .1 }; con.add(sprites[i]);
+      }
+      const sp = sprites[i], look = LOOK[tier];
+      sp.visible = true; sp.position.copy(pts[i]);
+      sp.material.color.setHex(look ? look[0] : 0xffffff);
+      sp.material.opacity = look ? 1 : .22;
+      sp.userData.s = look ? look[1] : .16;
+      if (look && tier !== "invalid") lit.push(pts[i]);
+    });
+    for (let i = current.length; i < sprites.length; i++) sprites[i].visible = false;
+    lineGeo.setFromPoints(lit.length > 1 ? lit : []);
+    line.visible = lit.length > 1;
+    placeSel();
+  }
+
+  function size(){
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight, false);
+    U.uRes.value.set(innerWidth*dpr, innerHeight*dpr);
+    PU.uPix.value = dpr * innerHeight / 900;
+    cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
+    viewW = VIEW_H * cam.aspect;
+    layout(); once();
+  }
+  const mouse = { x:0, y:0 }, mets = [0,1,2,3,4].map(() => ({ t:-1, x:0, y:0 })), fx = { pulse:0, fI:0, fX:0, fY:0, fW:0, wave:-1, wX:0, wY:0 };
+  let selIdx = -1;
+  addEventListener("pointermove", e => {
+    const x = e.clientX/innerWidth - .5, y = .5 - e.clientY/innerHeight;
+    if (window.gsap) gsap.to(mouse, { x, y, duration: 1.4, ease: "power2.out", overwrite: true }); else { mouse.x = x; mouse.y = y; }
+  });
+  addEventListener("scroll", once, { passive: true });
+  const t0 = performance.now();
+  let raf = 0;
+  function draw(){
+    const t = reduce ? 0 : (performance.now() - t0)/1000, sc = scrollY / innerHeight;
+    U.uTime.value = t; U.uAlt.value = Math.min(1, sky.alt + fx.pulse); U.uMouse.value.set(mouse.x, mouse.y);
+    U.uScroll.value = Math.min(sc, 3); mets.forEach((m, i) => U.uMets.value[i].set(m.x, m.y, m.t));
+    U.uFlash.value.set(fx.fX, fx.fY, fx.fI, fx.fW); U.uWave.value.set(fx.wX, fx.wY, fx.wave);
+    sel.material.rotation = t * .25;
+    cam.position.x = mouse.x * .5; cam.position.y = mouse.y * .35;
+    field.rotation.z = t * .004; field.position.y = sc * .35;
+    con.position.y = sc * VIEW_H;
+    sprites.forEach((sp, i) => { const u = sp.userData, b = u.s * u.k * (1 + .07*Math.sin(t*1.4 + i*1.9)); sp.scale.set(b, b, 1); });
+    renderer.clear(); renderer.render(bgScene, bgCam); renderer.render(scene, cam);
+  }
+  function loop(){ draw(); raf = document.hidden ? 0 : requestAnimationFrame(loop); }
+  function once(){ if (reduce || !raf) requestAnimationFrame(draw); }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !reduce && !raf) loop(); });
+  addEventListener("resize", size);
+
+  sky.set = v => {
+    if (window.gsap && !reduce) gsap.to(sky, { alt: v, duration: 2.4, ease: "power2.inOut", overwrite: true });
+    else { sky.alt = v; once(); }
+  };
+  sky.stars = (tiers, key) => { current = tiers; seedKey = key; layout(); once(); };
+  sky.select = i => { selIdx = i; placeSel(); once(); };
+  function ringFx(sp, end, dur, delay){
+    const fl = new THREE.Sprite(new THREE.SpriteMaterial({ map: ring, color: sp.material.color.getHex(), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthTest: false }));
+    fl.position.copy(sp.position); fl.scale.set(.01,.01,1); con.add(fl);
+    const o = { s: .05, a: .9 };
+    gsap.to(o, { s: end, a: 0, duration: dur, delay: delay || 0, ease: "power2.out", onUpdate: () => { fl.scale.set(o.s, o.s, 1); fl.material.opacity = o.a; }, onComplete: () => { con.remove(fl); fl.material.dispose(); } });
+  }
+  function sparks(sp, n, reach){
+    for (let i = 0; i < n; i++){
+      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: sp.material.color.getHex(), transparent: true, blending: THREE.AdditiveBlending, depthTest: false }));
+      const ang = (i / n) * Math.PI * 2 + Math.random() * .6, d = reach * (.6 + Math.random() * .6), o = { k: 0 };
+      con.add(s);
+      gsap.to(o, { k: 1, duration: 1 + Math.random() * .6, ease: "power3.out", onUpdate: () => {
+        s.position.set(sp.position.x + Math.cos(ang) * d * o.k, sp.position.y + Math.sin(ang) * d * o.k, 0);
+        const sc = .16 * (1 - o.k * .6); s.scale.set(sc, sc, 1); s.material.opacity = 1 - o.k;
+      }, onComplete: () => { con.remove(s); s.material.dispose(); } });
+    }
+  }
+  function meteor(delay, dur){
+    const m = mets.find(x => x.t < 0); if (!m) return;
+    m.x = -.1 + Math.random() * .9 * Math.max(.5, viewW / VIEW_H); m.y = .15 + Math.random() * .35;
+    gsap.fromTo(m, { t: 0 }, { t: 1, duration: dur || 1.1, delay: delay || 0, ease: "power1.in", onComplete: () => { m.t = -1; } });
+  }
+  function flash(x, y, intensity, warm, dur){
+    fx.fX = x; fx.fY = y; fx.fW = warm;
+    gsap.fromTo(fx, { fI: intensity }, { fI: 0, duration: dur, ease: "power2.out", overwrite: "auto" });
+  }
+  function pulse(amount, dur){ gsap.fromTo(fx, { pulse: 0 }, { pulse: amount, duration: dur, yoyo: true, repeat: 1, ease: "sine.inOut", overwrite: "auto" }); }
+  /* one animation per tier, louder as the answer gets rarer */
+  sky.ignite = (i, tier) => {
+    const sp = sprites[i]; if (!sp || !window.gsap || reduce) return;
+    const u = sp.userData, x = sp.position.x / VIEW_H, y = (sp.position.y + con.position.y) / VIEW_H;
+    gsap.killTweensOf(u);
+    if (tier === "plankton"){            // a streetlamp stuttering on, and the town glowing brighter
+      gsap.timeline().set(u, { k: 0 }).to(u, { k: 1, duration: .06 }).to(u, { k: .25, duration: .09 }).to(u, { k: .9, duration: .06 }).to(u, { k: .4, duration: .12 }).to(u, { k: 1, duration: .25 });
+      flash(x, -.42, .55, 1, 1.6);
+    } else if (tier === "schooler"){     // one star among many: it lights and scatters siblings
+      gsap.fromTo(u, { k: 0 }, { k: 1, duration: 1.1, ease: "elastic.out(1,.5)" });
+      ringFx(sp, u.s * 1.8, 1); sparks(sp, 7, .5);
+    } else if (tier === "too_clever"){   // swells as if it were a great find, then deflates
+      gsap.timeline().fromTo(u, { k: 0 }, { k: 2.6, duration: .4, ease: "power2.out" }).to(u, { k: 1, duration: 1, ease: "bounce.out" });
+      flash(x, y, .3, .8, .9);
+    } else if (tier === "rare"){         // a clean ignition and a single meteor
+      gsap.fromTo(u, { k: 0 }, { k: 1, duration: 1.3, ease: "elastic.out(1,.45)" });
+      ringFx(sp, u.s * 3, 1.5); flash(x, y, .4, 0, 1.4); meteor(.15);
+    } else if (tier === "deep_cut"){     // the whole sky goes dark for a moment, three meteors
+      gsap.fromTo(u, { k: 0 }, { k: 1, duration: 1.5, ease: "elastic.out(1,.4)" });
+      ringFx(sp, u.s * 3.4, 1.6); ringFx(sp, u.s * 4.6, 1.9, .25);
+      flash(x, y, .65, 0, 1.8); pulse(.5, 1.1); sparks(sp, 8, .8);
+      meteor(.1); meteor(.45); meteor(.8);
+    } else if (tier === "krillion"){     // shockwave across the sky and a meteor shower
+      gsap.fromTo(u, { k: 0 }, { k: 1, duration: 2, ease: "elastic.out(1.2,.35)" });
+      ringFx(sp, u.s * 3, 1.4); ringFx(sp, u.s * 4.5, 1.9, .2); ringFx(sp, u.s * 6, 2.4, .45);
+      flash(x, y, 1.5, 0, 2.6); pulse(.8, 1.5); sparks(sp, 16, 1.3);
+      fx.wX = x; fx.wY = y;
+      gsap.fromTo(fx, { wave: 0 }, { wave: 1.6, duration: 2.4, ease: "power2.out", onComplete: () => { fx.wave = -1; } });
+      for (let n = 0; n < 5; n++) meteor(.2 + n * .28, 1.2);
+    } else {                             // not accepted: sputters and stays dim
+      gsap.timeline().set(u, { k: 0 }).to(u, { k: 1.6, duration: .08 }).to(u, { k: .2, duration: .15 }).to(u, { k: 1.2, duration: .07 }).to(u, { k: 1, duration: .5 });
+    }
+  };
+  size();
+  if (reduce) draw(); else loop();
+})();
+
+/* ---------- tiers: keys match the game's tier names so saved data stays valid ---------- */
+const TIERS = [
+  {k:"plankton", name:"Streetlight", game:"Plankton", rank:1, pts:10, css:"var(--t1)"},
+  {k:"schooler", name:"Constellation", game:"Schooler", rank:2, pts:30, css:"var(--t2)"},
+  {k:"too_clever", name:"Too clever", game:"Too clever", rank:2, pts:15, css:"var(--warn)"},
+  {k:"rare", name:"Faint star", game:"Rare", rank:3, pts:60, css:"var(--t3)"},
+  {k:"deep_cut", name:"Deep field", game:"Deep cut", rank:4, pts:85, css:"var(--t4)"},
+  {k:"krillion", name:"Lone signal", game:"One in a krillion", rank:5, pts:100, css:"var(--t5)"},
+  {k:"invalid", name:"Not accepted", game:"Not accepted", rank:0, pts:0, css:"var(--muted)"}
+];
+const T = Object.fromEntries(TIERS.map(t => [t.k, t]));
+const ZONES = ["City dusk","Suburb sky","Dark site","High desert","Deep space"];
+const EXAMPLES = ["Name a fruit","Name a country in Africa","Name a dog breed","Name a chemical element","Name a musical instrument","Name a Shakespeare play","Name a sport played with a ball"];
+const LS = "rarity-bench-v1";
+const MOTION = () => window.gsap && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+const $ = id => document.getElementById(id);
+function h(tag, props, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(props||{})){
+    if (k === "class") e.className = v; else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids.flat()) if (kid != null) e.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  return e;
+}
+function today(){ const d = new Date(); return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0"); }
+
+const state = { days:{}, date:today(), idx:0, editing:false, busy:{}, err:{}, draft:{}, store:"loading", sample:null, col:null, ignite:null, shown:0, studyOpen:false, studyBusy:{}, studyErr:{} };
+
+/* ---------- storage: account db when available, this browser otherwise ---------- */
+function lsLoad(){ try { return JSON.parse(localStorage.getItem(LS) || "{}"); } catch(e){ return {}; } }
+function lsSave(){ try { localStorage.setItem(LS, JSON.stringify(state.days)); } catch(e){} }
+let writing = Promise.resolve();
+function saveDay(date){
+  const day = state.days[date]; if (!day) return;
+  lsSave();
+  if (state.store === "db" && state.col){
+    const copy = JSON.parse(JSON.stringify(day));
+    writing = writing.then(() => state.col.doc(date).set(copy)).catch(() => { state.saveErr = true; render(); });
+  }
+}
+/* Outside claude.ai (for example on Vercel) the estimator calls this site's own /api/ask,
+   which holds the API key on the server and checks a passcode. */
+const STANDALONE = !(window.claude && window.claude.use);
+const PASS_LS = "rarity-bench-passcode";
+function passcode(){ try { return localStorage.getItem(PASS_LS) || ""; } catch(e){ return ""; } }
+async function ask(prompt){
+  const r = await fetch("/api/ask", { method: "POST", headers: { "content-type": "application/json", "x-passcode": passcode() }, body: JSON.stringify({ prompt }) });
+  if (r.status === 401) throw { code: "passcode" };
+  if (r.status === 503) throw { code: "no_key" };
+  if (r.status === 429) throw { code: "rate_limited" };
+  if (!r.ok) throw { code: "failed" };
+  return (await r.json()).text || "";
+}
+const webSample = Object.assign(async p => ({ text: await ask(p) }), {
+  json: async p => { const t = await ask(p), m = /[\[{][\s\S]*[\]}]/.exec(t); if (!m) throw { code: "failed" }; return JSON.parse(m[0]); }
+});
+async function boot(){
+  state.days = lsLoad();
+  render();
+  const use = window.claude && window.claude.use;
+  if (!use){ state.store = "local"; state.sample = webSample; render(); return; }
+  use("sample").then(s => { state.sample = s; render(); });
+  try {
+    const got = await Promise.race([
+      (async () => {
+        const [db, user] = await Promise.all([use("db"), use("user")]);
+        if (!db || !user) return null;
+        const id = await user.id();
+        const col = db.collection("data/users/" + id);
+        const snap = await col.get();
+        return { col, snap };
+      })(),
+      new Promise(r => setTimeout(() => r(null), 10000))
+    ]);
+    if (got){
+      const remote = {};
+      for (const d of got.snap.docs){ const v = d.data(); if (v && v.date) remote[v.date] = JSON.parse(JSON.stringify(v)); }
+      const local = state.days;
+      state.days = Object.assign({}, local, remote);
+      state.col = got.col; state.store = "db";
+      for (const date of Object.keys(local)) if (!remote[date] && !local[date].example) saveDay(date);
+      lsSave();
+    } else state.store = "local";
+  } catch(e){ state.store = "local"; }
+  render();
+}
+
+/* ---------- data helpers ---------- */
+function currentDay(){
+  let day = state.days[state.date];
+  if (!day && Object.keys(state.days).length === 0 && state.date === today())
+    day = { date: state.date, example: true, prompts: EXAMPLES.map(q => ({ q, tries: [], real: null })) };
+  return day || null;
+}
+function commit(day){ state.days[day.date] = day; saveDay(day.date); }
+function norm(s){ return String(s||"").trim().toLowerCase(); }
+/* the answer that currently counts for a prompt: null after a reset, the newest try in older saved data */
+function cur(p){
+  const tries = (p.tries || []).filter(t => T[t.tier]);
+  if (p.active === null) return null;
+  if (p.active) return tries.find(t => norm(t.a) === norm(p.active)) || null;
+  return tries[0] || null;
+}
+function logged(){
+  const out = [];
+  for (const day of Object.values(state.days)) for (const p of day.prompts || [])
+    if (p.real && p.real.tier && p.real.answer) out.push({ q: p.q, a: p.real.answer, tier: p.real.tier, date: day.date, p });
+  return out.sort((a,b) => a.date < b.date ? -1 : 1);
+}
+function calibration(){
+  let n = 0, exact = 0, near = 0;
+  const all = logged();
+  for (const r of all){
+    const t = (r.p.tries || []).find(x => norm(x.a) === norm(r.a)); if (!t || !T[t.tier] || !T[r.tier]) continue;
+    n++; const d = Math.abs(T[t.tier].rank - T[r.tier].rank);
+    if (d === 0) exact++; if (d <= 1) near++;
+  }
+  return { total: all.length, n, exact, near };
+}
+function dayScore(day){
+  if (!day) return { total: 0, max: 700 };
+  let total = 0;
+  for (const p of day.prompts){ const t = cur(p); if (t) total += T[t.tier].pts; }
+  return { total, max: Math.max(100, day.prompts.length * 100) };
+}
+function errText(e){
+  if (e && e.code === "passcode") return "Wrong or missing passcode. Enter it under Prompt set at the bottom of the page.";
+  if (e && e.code === "no_key") return "The estimator isn't set up on this site yet. Add ANTHROPIC_API_KEY and APP_PASSCODE in the Vercel project settings, then redeploy.";
+  return e && e.code === "rate_limited" ? "Too many requests in a row. Wait a minute and try again."
+    : e && e.code === "not_granted" ? "This needs permission to ask Claude. Allow it when prompted, then try again."
+    : "No answer came back. Try again.";
+}
+
+/* ---------- estimator ---------- */
+const TIER_RULES = `Tiers, from most to least familiar:
+- plankton (10 points): the answers nearly everyone thinks of first.
+- schooler (30 points): well-known answers plenty of players give.
+- too_clever (15 points): the go-to "obscure" pick that feels smart but that many players reach for.
+- rare (60 points): correct answers most players would not think of.
+- deep_cut (85 points): obscure answers only enthusiasts know.
+- krillion (100 points): a plausible candidate for the single gem answer of the prompt: very obscure, yet satisfying and something a few players would really land on. Use sparingly.
+- invalid (0 points): not a correct answer to the prompt, or too vague or ambiguous to be on a curated answer list.
+
+Judge familiarity to the general public, not to experts.`;
+function calibText(q, a){
+  const ex = logged().filter(r => !(r.q === q && norm(r.a) === norm(a))).slice(-40)
+    .map(r => `- Prompt: ${JSON.stringify(r.q)} | Answer: ${JSON.stringify(r.a)} | Real tier: ${r.tier}`).join("\n");
+  return ex ? "\nReal results this player recorded from the actual game. Use them to calibrate where the tier boundaries sit:\n" + ex + "\n" : "";
+}
+function buildPrompt(q, a){
+  return `You judge answers for a daily word game. Each prompt asks the player to name one thing in a category. Scoring rewards rarity: the more familiar an answer is to the general English-speaking public (how often the word or name turns up in what people read and write), the lower its tier. Each tier has a fixed score.
+
+${TIER_RULES} Fix obvious typos before judging.
+${calibText(q, a)}
+Prompt: ${JSON.stringify(q)}
+Answer: ${JSON.stringify(a)}
+
+Reply with only a JSON object: {"tier": one of "plankton","schooler","too_clever","rare","deep_cut","krillion","invalid", "why": one plain sentence under 25 words}`;
+}
+async function estimate(pi){
+  const day = currentDay(); const p = day.prompts[pi];
+  const key = day.date + ":" + pi;
+  const a = (state.draft[key] || "").trim(); if (!a || !state.sample || state.busy[key]) return;
+  state.busy[key] = true; delete state.err[key]; render();
+  try {
+    const v = await state.sample.json(buildPrompt(p.q, a), { modelTier: "default" });
+    const tier = T[v && v.tier] ? v.tier : null;
+    if (!tier) throw new Error("bad");
+    p.tries = (p.tries || []).filter(t => norm(t.a) !== norm(a));
+    p.tries.unshift({ a, tier, why: String(v.why || "").slice(0, 300), at: Date.now() });
+    p.tries = p.tries.slice(0, 60);
+    p.active = a; state.draft[key] = "";
+    commit(day); state.ignite = { pi, tier };
+  } catch(e){ state.err[key] = errText(e); }
+  delete state.busy[key]; render();
+}
+function resetPrompt(pi){
+  const day = currentDay(); day.prompts[pi].active = null; commit(day); render();
+  const inp = $("ans-" + pi); if (inp) inp.focus({ preventScroll: true });
+}
+/* ---------- study photos: real photographs bundled with the app (pack.json + photos/),
+   or one you add yourself from your device. The page cannot load images from other sites. ---------- */
+const IMG_LS = "rarity-bench-photo-v1";
+let myPhotos = {}; try { myPhotos = JSON.parse(localStorage.getItem(IMG_LS) || "{}"); } catch(e){}
+let pack = {}, packByAnswer = {};
+(STANDALONE ? Promise.resolve({ ok: false }) : fetch("pack.json")).then(r => r.ok ? r.json() : {}).then(j => {
+  pack = j || {};
+  for (const list of Object.values(pack)) for (const e of list) packByAnswer[norm(e.a)] = e;
+  renderDetail();
+}).catch(() => {});
+function packFor(q){ return pack[norm(q)] || []; }
+/* Standalone only: the lead photo of the best-matching Wikipedia article, freely licensed images only. */
+const WIKI_LS = "rarity-bench-wiki-v1";
+let wiki = {}; try { wiki = JSON.parse(localStorage.getItem(WIKI_LS) || "{}"); } catch(e){}
+const wikiPending = {};
+function wikiPhoto(answer){
+  const k = norm(answer);
+  if (k in wiki) return Promise.resolve(wiki[k]);
+  if (wikiPending[k]) return wikiPending[k];
+  const url = "https://en.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrlimit=1&gsrsearch=" + encodeURIComponent(answer)
+    + "&prop=pageimages%7Cinfo&piprop=thumbnail&pithumbsize=480&pilicense=free&inprop=url";
+  return wikiPending[k] = fetch(url).then(r => r.json()).then(j => {
+    const pg = j && j.query && j.query.pages ? Object.values(j.query.pages)[0] : null;
+    const src = pg && pg.thumbnail && pg.thumbnail.source, page = pg && pg.fullurl;
+    wiki[k] = src && /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(src) && /^https:\/\//.test(page || "") ? { src, page, title: String(pg.title || answer) } : null;
+    try { localStorage.setItem(WIKI_LS, JSON.stringify(wiki)); } catch(e){}
+    return wiki[k];
+  }).catch(() => null);
+}
+function fillPic(el, s, credit){
+  const k = norm(s.a), e = packByAnswer[k]; el.replaceChildren();
+  if (e && e.img) el.append(h("img", { src: e.img, alt: "Photo of " + s.a, loading: "lazy", width: 480, height: 360 }));
+  else if (myPhotos[k]) el.append(h("img", { src: myPhotos[k], alt: "Your photo of " + s.a }));
+  else if (STANDALONE && !(k in wiki)){
+    el.append(h("span", { class: "label" }, "Finding photo…"));
+    wikiPhoto(s.a).then(() => { if (el.isConnected) fillPic(el, s, credit); });
+  }
+  else if (STANDALONE && wiki[k]){
+    el.append(h("img", { src: wiki[k].src, alt: "Photo of " + s.a, loading: "lazy", referrerpolicy: "no-referrer" }));
+    if (credit){ credit.hidden = false; credit.href = wiki[k].page; credit.textContent = "Photo: Wikipedia, “" + wiki[k].title + "”. Tap for source and licence."; }
+  }
+  else {
+    const file = h("input", { type: "file", accept: "image/*", hidden: true, "aria-label": "Add a photo of " + s.a });
+    file.addEventListener("change", () => { if (file.files[0]) addPhoto(k, file.files[0], () => fillPic(el, s)); });
+    el.append(file, h("button", { type: "button", class: "ghost", onclick: () => file.click() }, "Add a photo"));
+  }
+}
+function addPhoto(k, blob, done){
+  const img = new Image(), url = URL.createObjectURL(blob);
+  img.onload = () => {
+    const c = document.createElement("canvas"); c.width = 480; c.height = 360;
+    const sc = Math.max(480 / img.width, 360 / img.height), w = img.width * sc, hh = img.height * sc;
+    c.getContext("2d").drawImage(img, (480 - w) / 2, (360 - hh) / 2, w, hh);
+    URL.revokeObjectURL(url);
+    myPhotos[k] = c.toDataURL("image/jpeg", .8);
+    const keys = Object.keys(myPhotos); if (keys.length > 60) for (const old of keys.slice(0, keys.length - 60)) delete myPhotos[old];
+    try { localStorage.setItem(IMG_LS, JSON.stringify(myPhotos)); } catch(e){}
+    done();
+  };
+  img.onerror = () => URL.revokeObjectURL(url);
+  img.src = url;
+}
+
+/* ---------- study notes ---------- */
+async function study(pi, lookup){
+  const day = currentDay(); const p = day.prompts[pi]; const key = day.date + ":" + pi;
+  if (state.studyBusy[key]) return;
+  const have = (p.study || []).map(s => s.a);
+  const bundled = packFor(p.q).filter(e => !have.some(x => norm(x) === norm(e.a)));
+  if (!lookup && bundled.length){
+    p.study = (p.study || []).concat(bundled.map(e => ({ a: e.a, tier: e.tier, sum: e.sum }))).slice(0, 40);
+    commit(day); state.studyOpen = true; renderDetail(); return;
+  }
+  if (!state.sample) return;
+  const ask = lookup
+    ? `A player of a daily word game wants to learn about one answer.
+
+${TIER_RULES}
+
+Prompt: ${JSON.stringify(p.q)}
+Answer to explain: ${JSON.stringify(lookup)}
+
+Write a short encyclopedia-style note in your own words: what it is, and one concrete detail that makes it easy to remember. Two or three plain sentences. State only facts you are confident of. If it is not a correct answer to the prompt, set tier to "invalid" and say why in the summary.
+
+Reply with only a JSON array holding one object: [{"answer": the answer with correct spelling, "tier": one of "plankton","schooler","too_clever","rare","deep_cut","krillion","invalid", "summary": string}]`
+    : `A player of a daily word game wants to study obscure answers to a prompt.
+
+${TIER_RULES}
+
+Prompt: ${JSON.stringify(p.q)}
+Already listed, do not repeat: ${JSON.stringify(have)}
+
+List 6 real, verifiable, correct answers that most people would not think of: a mix of rare, deep_cut and one krillion candidate. Never invent an answer. For each, write a short encyclopedia-style note in your own words: what it is, and one concrete detail that makes it easy to remember. Two or three plain sentences. State only facts you are confident of.
+
+Reply with only a JSON array: [{"answer": string, "tier": one of "rare","deep_cut","krillion", "summary": string}]`;
+  state.studyBusy[key] = true; delete state.studyErr[key]; state.studyOpen = true; renderDetail();
+  try {
+    const v = await state.sample.json(ask, { modelTier: "default" });
+    const list = (Array.isArray(v) ? v : []).filter(s => s && s.answer && s.summary && T[s.tier])
+      .map(s => ({ a: String(s.answer).slice(0, 120), tier: s.tier, sum: String(s.summary).slice(0, 700), looked: !!lookup }));
+    if (!list.length) throw new Error("bad");
+    const fresh = list.filter(s => !have.some(x => norm(x) === norm(s.a)));
+    const kept = (p.study || []).filter(s => !list.some(x => norm(x.a) === norm(s.a)));
+    p.study = (lookup ? list.concat(kept) : kept.concat(fresh)).slice(0, 40);
+    commit(day);
+  } catch(e){ state.studyErr[key] = errText(e); }
+  delete state.studyBusy[key]; renderDetail();
+}
+
+/* ---------- render ---------- */
+function scale(tier){
+  const r = T[tier].rank;
+  return h("div", { class: "scale" + (tier === "too_clever" ? " clever" : ""), role: "img", "aria-label": T[tier].name + ", step " + r + " of 5" },
+    [1,2,3,4,5].map(i => h("i", { class: i <= r ? "on" : "" })));
+}
+function chip(tier){ return h("span", { class: "chip", style: "color:" + T[tier].css }, T[tier].name + " · ", h("b", {}, T[tier].pts)); }
+function renderScore(day){
+  const s = dayScore(day), frac = Math.min(1, s.total / s.max);
+  $("max").textContent = s.max;
+  $("zone").textContent = ZONES[Math.min(4, Math.floor(frac * 5))];
+  sky.set(frac);
+  const tiers = day ? day.prompts.map(p => { const t = cur(p); return t ? t.tier : null; }) : [];
+  sky.stars(tiers, state.date); sky.select(state.idx);
+  const lit = tiers.filter(t => t && t !== "invalid").length;
+  $("lit").textContent = tiers.length ? "Constellation for this set: " + lit + " of " + tiers.length + " stars lit" : "No prompts for this date yet";
+  if (MOTION()){
+    gsap.to(state, { shown: s.total, duration: 1.1, ease: "power2.out", overwrite: true, onUpdate: () => { $("total").textContent = Math.round(state.shown); } });
+    gsap.to("#marker", { left: (frac * 100) + "%", duration: 1.4, ease: "power3.out", overwrite: true });
+  } else { state.shown = s.total; $("total").textContent = s.total; $("marker").style.left = (frac * 100) + "%"; }
+}
+function renderDots(day){
+  const dots = $("dots"); dots.replaceChildren();
+  day.prompts.forEach((p, i) => {
+    const t = cur(p);
+    dots.append(h("button", { type: "button", class: "dot" + (i === state.idx ? " on" : ""), style: t ? "background:" + T[t.tier].css : null,
+      "aria-label": "Prompt " + (i+1) + (t ? ", " + T[t.tier].name : ", unanswered"), "aria-current": i === state.idx ? "true" : null, onclick: () => go(i, true) }));
+  });
+  $("prev").disabled = state.idx === 0; $("next").disabled = state.idx >= day.prompts.length - 1;
+}
+function go(i, smooth){
+  const day = currentDay(); if (!day) return;
+  i = Math.max(0, Math.min(day.prompts.length - 1, i));
+  const sc = $("cards");
+  sc.scrollTo({ left: i * sc.clientWidth, behavior: smooth && MOTION() ? "smooth" : "auto" });
+  if (i !== state.idx){ state.idx = i; renderDots(day); renderDetail(); sky.select(i); }
+}
+function renderDetail(){
+  const box = $("detail"); box.replaceChildren();
+  const day = currentDay(); if (!day || state.editing) return;
+  const pi = state.idx, p = day.prompts[pi]; if (!p) return;
+  const key = day.date + ":" + pi, active = cur(p);
+
+  /* history */
+  const tries = (p.tries || []).filter(t => T[t.tier]);
+  const hist = h("section", { class: "panel sect" }, h("div", { class: "label" }, "History for prompt " + (pi+1) + " · " + tries.length + (tries.length === 1 ? " answer" : " answers")));
+  if (!tries.length) hist.append(h("p", { class: "empty" }, "Answers you try on this prompt are kept here."));
+  else hist.append(h("ul", { class: "tries" }, tries.map(t => h("li", {},
+    h("span", { class: "ans" }, t.a, active === t ? h("span", { class: "now" }, " current") : null),
+    h("div", { class: "verdict" }, chip(t.tier), scale(t.tier)),
+    h("span", { class: "why" }, t.why),
+    h("div", { class: "row acts" },
+      h("button", { type: "button", class: "ghost sm", disabled: !state.sample, onclick: () => study(pi, t.a) }, "Learn about it"))))));
+  box.append(hist);
+
+  /* real result */
+  const real = p.real || { answer: "", tier: "" };
+  const rAns = h("input", { id: "real-ans", type: "text", value: real.answer || "", placeholder: "Answer you played", "aria-label": "Answer you played in the real game" });
+  const rSel = h("select", { id: "real-tier", "aria-label": "Tier the game gave" },
+    h("option", { value: "" }, "Tier the game gave…"),
+    TIERS.map(t => h("option", { value: t.k, selected: real.tier === t.k }, t.game)));
+  const saveReal = () => {
+    p.real = (rAns.value.trim() || rSel.value) ? { answer: rAns.value.trim(), tier: rSel.value } : null;
+    commit(day); renderDetail(); renderCalib();
+  };
+  rAns.addEventListener("change", saveReal); rSel.addEventListener("change", saveReal);
+  let match = null;
+  if (real.tier && real.answer && T[real.tier]){
+    const t = tries.find(x => norm(x.a) === norm(real.answer));
+    match = h("span", { class: "match" }, !t ? "Estimate this answer to compare" :
+      T[t.tier].rank === T[real.tier].rank ? "Estimate matched" : "Estimate said " + T[t.tier].game);
+  }
+  box.append(h("section", { class: "panel sect" }, h("div", { class: "label" }, "Real result for prompt " + (pi+1)),
+    h("div", { class: "real" }, rAns, rSel, match)));
+
+  /* study */
+  const notes = p.study || [], busy = !!state.studyBusy[key];
+  const packLeft = packFor(p.q).filter(e => !notes.some(x => norm(x.a) === norm(e.a))).length;
+  const look = h("input", { id: "lookup", type: "text", placeholder: "Look up any answer", autocomplete: "off", "aria-label": "Look up an answer to this prompt" });
+  const det = h("details", { class: "panel sect study", open: state.studyOpen },
+    h("summary", {}, h("span", { class: "label" }, "Study prompt " + (pi+1) + " · " + notes.length + " notes · spoilers inside")),
+    h("p", { class: "empty" }, "Short notes on obscure answers to “" + p.q + "”, so the next time a prompt like it comes up you know more than the obvious picks."),
+    h("div", { class: "row" },
+      h("button", { type: "button", disabled: busy || (!state.sample && !packLeft), onclick: () => study(pi) }, busy ? "Writing notes…" : packLeft ? "Show " + packLeft + " answers with photos" : notes.length ? "Find 6 more obscure answers" : "Find 6 obscure answers"),
+      h("form", { class: "ask grow", onsubmit: e => { e.preventDefault(); if (look.value.trim()) study(pi, look.value.trim()); } },
+        look, h("button", { type: "submit", class: "ghost", disabled: busy || !state.sample }, "Look up"))),
+    state.studyErr[key] ? h("p", { class: "note err" }, state.studyErr[key]) : null,
+    h("div", { class: "notes" }, notes.map(s => {
+      const e = packByAnswer[norm(s.a)], cred = e && e.img && /^https:\/\//.test(e.src || "")
+        ? h("a", { class: "credit", href: e.src, target: "_blank", rel: "noopener" }, "Photo: " + e.artist + " · " + e.license + " · Wikimedia Commons")
+        : h("a", { class: "credit", hidden: true, target: "_blank", rel: "noopener" });
+      const pic = h("div", { class: "pic" }); fillPic(pic, s, cred);
+      return h("article", { class: "entry-note", style: "border-left-color:" + T[s.tier].css },
+        pic,
+        h("div", { class: "head" }, h("h3", {}, s.a), chip(s.tier),
+          h("div", { class: "row links" },
+            h("a", { href: "https://www.google.com/search?tbm=isch&q=" + encodeURIComponent(s.a), target: "_blank", rel: "noopener" }, "See photos"),
+            h("a", { href: "https://en.wikipedia.org/wiki/Special:Search?search=" + encodeURIComponent(s.a), target: "_blank", rel: "noopener" }, "Wikipedia"))),
+        h("p", {}, s.sum), cred);
+    })));
+  det.addEventListener("toggle", () => { state.studyOpen = det.open; });
+  box.append(det);
+}
+function renderCalib(){
+  const c = calibration();
+  $("calib").textContent = c.total === 0 ? "No real results logged yet"
+    : c.n === 0 ? c.total + " logged · none estimated yet"
+    : c.total + " logged · " + c.exact + "/" + c.n + " exact · " + c.near + "/" + c.n + " within one tier";
+}
+function render(){
+  const day = currentDay();
+  $("day").value = state.date;
+  if (day) state.idx = Math.max(0, Math.min(day.prompts.length - 1, state.idx)); else state.idx = 0;
+  renderScore(day); renderCalib();
+
+  const status = $("status"); status.replaceChildren();
+  if (day && day.example) status.append(h("p", { class: "note" }, "These are example prompts so you can try the estimator. Choose Edit prompts to paste in a real set."));
+  if (state.store === "local") status.append(h("p", { class: "note" }, "Your sets are saved in this browser only."));
+  if (state.saveErr) status.append(h("p", { class: "note err" }, "The last change didn't save to your account. It is still kept in this browser."));
+  if (state.sample === null && state.store !== "loading") status.append(h("p", { class: "note err" }, "The estimator and study notes aren't available in this view. You can still log real results."));
+
+  const showEditor = state.editing || !day;
+  $("editor").hidden = !showEditor; $("cancelEdit").hidden = !day; $("edit").hidden = showEditor;
+  $("deck").hidden = showEditor;
+  const cards = $("cards"); cards.replaceChildren();
+  if (showEditor || !day){ renderDetail(); return; }
+
+  let stageEl = null, stageTier = null;
+  day.prompts.forEach((p, pi) => {
+    const key = day.date + ":" + pi, busy = !!state.busy[key], t = cur(p);
+    const input = h("input", { id: "ans-" + pi, type: "text", value: state.draft[key] || "", placeholder: t ? "Try another answer" : "Your answer", autocomplete: "off", "aria-label": "Answer for prompt " + (pi+1),
+      oninput: e => { state.draft[key] = e.target.value; } });
+    const form = h("form", { class: "ask", onsubmit: e => { e.preventDefault(); estimate(pi); } },
+      input, h("button", { type: "submit", disabled: busy || !state.sample }, busy ? "Judging…" : "Estimate tier"));
+    let stage;
+    if (t){
+      stage = h("div", { class: "stage tier-" + t.tier, style: "--tc:" + T[t.tier].css },
+        h("div", { class: "row between" },
+          h("div", {}, h("div", { class: "label" }, "Your answer"), h("div", { class: "played" }, t.a)),
+          h("div", { class: "pts" }, "+", h("span", { class: "n" }, T[t.tier].pts))),
+        h("div", { class: "row between" }, h("div", { class: "tname" }, T[t.tier].name, h("small", {}, T[t.tier].game === T[t.tier].name ? "" : " · " + T[t.tier].game)), scale(t.tier)),
+        h("p", { class: "why" }, t.why),
+        h("div", { class: "row" },
+          h("button", { type: "button", onclick: () => resetPrompt(pi) }, "Reset and try again")));
+      if (state.ignite && state.ignite.pi === pi){ stageEl = stage; stageTier = t.tier; }
+    } else {
+      stage = h("div", { class: "stage idle" }, h("p", { class: "empty" }, busy ? "Reading the sky…" : "No answer on this prompt yet. Its star is waiting."));
+    }
+    cards.append(h("article", { class: "panel card", "aria-label": "Prompt " + (pi+1) + " of " + day.prompts.length },
+      h("div", {}, h("span", { class: "num" }, "Prompt " + (pi+1) + " of " + day.prompts.length), h("h2", {}, p.q)),
+      form,
+      state.err[key] ? h("p", { class: "note err" }, state.err[key]) : null,
+      stage));
+  });
+  cards.scrollTo({ left: state.idx * cards.clientWidth, behavior: "auto" });
+  renderDots(day); renderDetail();
+
+  if (state.ignite){
+    sky.ignite(state.ignite.pi, state.ignite.tier);
+    if (stageEl && MOTION()) animateStage(stageEl, stageTier);
+    state.ignite = null;
+  }
+}
+/* card-side half of each tier's animation; the sky plays the other half */
+function animateStage(el, tier){
+  const n = el.querySelector(".pts .n"), pts = T[tier].pts, o = { v: 0 };
+  gsap.from(el, { y: 18, opacity: 0, duration: .45, ease: "power2.out" });
+  gsap.to(o, { v: pts, duration: tier === "krillion" ? 1.8 : .9, ease: "power2.out", onUpdate: () => { n.textContent = Math.round(o.v); } });
+  gsap.from(el.querySelectorAll(".scale i.on"), { scaleX: 0, transformOrigin: "left center", duration: .35, stagger: .1, delay: .2, ease: "back.out(2)" });
+  const name = el.querySelector(".tname");
+  if (tier === "plankton") gsap.fromTo(name, { opacity: .2 }, { opacity: 1, duration: .08, repeat: 7, yoyo: true, ease: "none" });
+  if (tier === "schooler") gsap.from(name, { letterSpacing: ".4em", opacity: 0, duration: .7, ease: "power3.out" });
+  if (tier === "too_clever"){ gsap.fromTo(el.querySelector(".pts"), { scale: 2.1 }, { scale: 1, duration: 1, delay: .3, ease: "bounce.out" }); gsap.fromTo(el, { rotation: -1.2 }, { rotation: 0, duration: .9, ease: "elastic.out(1,.25)" }); }
+  if (tier === "rare") gsap.fromTo(el, { boxShadow: "0 0 0px rgba(196,230,255,0)" }, { boxShadow: "0 0 34px rgba(196,230,255,.5)", duration: .6, yoyo: true, repeat: 1 });
+  if (tier === "deep_cut"){ gsap.fromTo(el, { boxShadow: "0 0 0px rgba(127,178,255,0)" }, { boxShadow: "0 0 48px rgba(127,178,255,.65)", duration: .7, yoyo: true, repeat: 3 }); gsap.from(name, { scale: 1.5, transformOrigin: "left center", duration: .8, ease: "expo.out" }); }
+  if (tier === "krillion"){ gsap.fromTo(el, { boxShadow: "0 0 0px rgba(207,166,255,0)" }, { boxShadow: "0 0 70px rgba(207,166,255,.85)", duration: .8, yoyo: true, repeat: 5 }); gsap.from(name, { scale: 2, opacity: 0, transformOrigin: "left center", duration: 1.2, ease: "elastic.out(1,.5)" }); gsap.fromTo(el.querySelector(".pts"), { scale: .4 }, { scale: 1, duration: 1.6, ease: "elastic.out(1,.35)" }); }
+  if (tier === "invalid") gsap.fromTo(el, { x: -10 }, { x: 0, duration: .7, ease: "elastic.out(1,.18)" });
+}
+
+/* ---------- wiring ---------- */
+$("day").addEventListener("change", e => { if (e.target.value){ state.date = e.target.value; state.editing = false; state.idx = 0; render(); } });
+$("edit").addEventListener("click", () => {
+  const day = currentDay();
+  $("paste").value = day && !day.example ? day.prompts.map(p => p.q).join("\n") : "";
+  state.editing = true; render(); $("paste").focus();
+});
+$("cancelEdit").addEventListener("click", () => { state.editing = false; render(); });
+$("savePrompts").addEventListener("click", () => {
+  const lines = $("paste").value.split("\n").map(s => s.replace(/^\s*\d+[.)]\s*/, "").trim()).filter(Boolean);
+  if (!lines.length) return;
+  const old = state.days[state.date];
+  const keep = Object.fromEntries(((old && old.prompts) || []).map(p => [p.q, p]));
+  commit({ date: state.date, prompts: lines.map(q => keep[q] || { q, tries: [], real: null }) });
+  state.editing = false; state.idx = 0; render();
+});
+if (STANDALONE){
+  $("passgrp").hidden = false; $("pass").value = passcode();
+  $("pass").addEventListener("change", e => { try { localStorage.setItem(PASS_LS, e.target.value.trim()); } catch(err){} });
+}
+$("prev").addEventListener("click", () => go(state.idx - 1, true));
+$("next").addEventListener("click", () => go(state.idx + 1, true));
+addEventListener("keydown", e => {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  e.preventDefault(); go(state.idx + (e.key === "ArrowRight" ? 1 : -1), true);
+});
+let scrollTick = 0;
+$("cards").addEventListener("scroll", () => {
+  if (scrollTick) return;
+  scrollTick = requestAnimationFrame(() => {
+    scrollTick = 0;
+    const sc = $("cards"), day = currentDay(); if (!day || !sc.clientWidth) return;
+    const i = Math.max(0, Math.min(day.prompts.length - 1, Math.round(sc.scrollLeft / sc.clientWidth)));
+    if (i !== state.idx){ state.idx = i; renderDots(day); renderDetail(); sky.select(i); }
+  });
+});
+addEventListener("resize", () => { const sc = $("cards"); sc.scrollTo({ left: state.idx * sc.clientWidth, behavior: "auto" }); });
+boot();
+</script>
+</body>
+</html>
